@@ -378,7 +378,7 @@ function UI:LibraryCard(prefix, id, x, y, width)
         meta = meta .. (guide.levelRangeEstimate and "  |  Est. levels " or "  |  Levels ") .. guide.levelMin .. "-" .. (guide.levelMax or "?")
     end
     if guide.isDungeon then meta = "DUNGEON  |  PARTIAL QUEST COVERAGE" end
-    if guide.testingOnly then meta = meta .. (guide.limitedData and "  |  LIMITED DATA" or "  |  SOURCE TEST") end
+    if guide.testingOnly and not guide.isDungeon then meta = meta .. (guide.limitedData and "  |  Partial coverage" or "  |  Preview") end
     self:Label(prefix.."meta", meta, x+61, y+29, width-250, 10, theme.muted)
     self:Label(prefix.."status", active and "ACTIVE" or status,
         x+width-184, y+8, 113, 10, active and theme.teal
@@ -606,7 +606,7 @@ function UI:Refresh()
         local heroIndex = active and ((active.id == "zephras-alliance" or active.id == "zephras-horde") and 1 or 2) or 1
         self:Art("guideArt", heroIndex, 18, 114, 103, 102)
         self:Surface("artAccent", 17, 217, 105, 2, true)
-        self:Label("currentHeader", active and active.testingOnly and "CURRENT GUIDE  |  TEST ROUTE" or "CURRENT GUIDE", 137, 110, width - 342, 10, theme.teal)
+        self:Label("currentHeader", "CURRENT GUIDE", 137, 110, width - 342, 10, theme.teal)
         self:Label("currentTitle", activeTitle, 137, 133, width - 346, 16, theme.ivory)
         local steps = guides:GetSteps()
         local done = 0
@@ -921,8 +921,8 @@ function UI:Refresh()
         self:Art("detailsArt", zoneName:find("Zephras", 1, true) and 1 or 2,
             16, 76, 111, 111)
         self:Label("detailsState", selected.testingOnly and
-            (selected.limitedData and "LIMITED GUIDE DATA  |  VALIDATE BEFORE USING"
-                or "TEST GUIDE  |  SOURCE DATA / IN-GAME VERIFICATION REQUIRED")
+            (selected.limitedData and "PARTIAL COVERAGE  |  CONFIRM QUESTS IN GAME"
+                or "ROUTE PREVIEW  |  CONFIRM QUESTS IN GAME")
             or (isCurrent and "ACTIVE GUIDE  |  " or "") .. status,
             140, 77, width-158, 11, selected.testingOnly and theme.gold
                 or (isCurrent and theme.teal or theme.gold))
