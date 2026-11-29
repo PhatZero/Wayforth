@@ -1539,7 +1539,7 @@ function Tracker:Refresh()
         self.objectiveCaption:SetText("HUB SWEEP | "..table.concat(statuses," | "))
     else
         self.objectiveCaption:SetText(g.isProfession and "PROFESSION SKILL-UP PLAN"
-            or g.testingOnly and "TEST ROUTE - VERIFY QUEST" or "CURRENT OBJECTIVE")
+            or "CURRENT OBJECTIVE")
     end
     self.objectiveCaption:SetTextColor(unpack(theme.teal))
     if simpleReader and not g.isProfession and self.progressBar and not focus then
