@@ -378,7 +378,6 @@ function UI:LibraryCard(prefix, id, x, y, width)
         meta = meta .. (guide.levelRangeEstimate and "  |  Est. levels " or "  |  Levels ") .. guide.levelMin .. "-" .. (guide.levelMax or "?")
     end
     if guide.isDungeon then meta = "DUNGEON  |  PARTIAL QUEST COVERAGE" end
-    if guide.testingOnly and not guide.isDungeon then meta = meta .. (guide.limitedData and "  |  Partial coverage" or "  |  Preview") end
     self:Label(prefix.."meta", meta, x+61, y+29, width-250, 10, theme.muted)
     self:Label(prefix.."status", active and "ACTIVE" or status,
         x+width-184, y+8, 113, 10, active and theme.teal
@@ -920,12 +919,8 @@ function UI:Refresh()
         local zoneName = tostring(selected.zone or selected.title or "")
         self:Art("detailsArt", zoneName:find("Zephras", 1, true) and 1 or 2,
             16, 76, 111, 111)
-        self:Label("detailsState", selected.testingOnly and
-            (selected.limitedData and "PARTIAL COVERAGE  |  CONFIRM QUESTS IN GAME"
-                or "ROUTE PREVIEW  |  CONFIRM QUESTS IN GAME")
-            or (isCurrent and "ACTIVE GUIDE  |  " or "") .. status,
-            140, 77, width-158, 11, selected.testingOnly and theme.gold
-                or (isCurrent and theme.teal or theme.gold))
+        self:Label("detailsState", (isCurrent and "ACTIVE GUIDE  |  " or "") .. status,
+            140, 77, width-158, 11, isCurrent and theme.teal or theme.gold)
         local overview = selected.description or selected.travelHint
             or "Follow this route at your pace. Guide steps update from your quest progress."
         if #overview > 165 then overview = overview:sub(1,162) .. "..." end
