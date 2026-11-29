@@ -249,7 +249,6 @@ function UI:Refresh()
             "Recommended: " .. preview,
             reason or "",
             selected.travelHint or (selected.description or ""),
-            selected.contentStatus and "Source-indexed; confirm objectives in game." or "",
             "Switching preserves completed quests and never invents completion.",
         }, "\n")
         local function begin(mode)
