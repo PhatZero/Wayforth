@@ -249,7 +249,6 @@ function UI:Refresh()
             "Recommended: " .. preview,
             reason or "",
             selected.travelHint or (selected.description or ""),
-            (selected.testingOnly or selected.contentStatus) and (selected.limitedData and "Partial coverage: confirm quests in game." or "Confirm guide requirements in game.") or "",
             "Switching preserves completed quests and never invents completion.",
         }, "\n")
         local function begin(mode)
