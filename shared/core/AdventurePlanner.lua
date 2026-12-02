@@ -1,5 +1,5 @@
--- WayForth original intelligent-routing foundation. Read-only, explicit preview.
--- Never creates quest completions, mutates the current guide, or infers travel time.
+-- WayForth original adaptive leveling engine. Live quest evidence drives the next stop.
+-- No simulated completion, fabricated travel time, or external addon code.
 local _, ns = ...
 local Planner = {}
 ns:RegisterModule("AdventurePlanner", Planner)
@@ -46,7 +46,7 @@ function Planner:Index(guides, getSteps, faction, zones)
         -- Keep authored story/tutorial/checkpoint sequences in their existing reader.
         if g.faction==faction and g.zone and allowedZones(zones,g.zone)
             and not g.isProfession and not g.isDungeon and not g.isOptional
-            and not g.generatedChapter and not g.factionProgression and not g.allianceProgression
+            and not g.adaptive and not g.generatedChapter and not g.factionProgression and not g.allianceProgression
             and not tostring(g.id):find("^zephras%-") then
             for i,s in ipairs(getSteps(g.id) or {}) do
                 local qid=s.questId
@@ -69,7 +69,7 @@ end
 
 -- Current actionable frontier, not speculative future actions. Pickups remain
 -- candidates until confirmed by the client. Missing location != zero distance.
-function Planner:Preview(index, context)
+function Planner:Plan(index, context)
     local result={stops={}, candidates=0, indexed=index.count}
     local level=number(context.level)
     if not level or level>=60 or level<1 then return result end
@@ -89,7 +89,7 @@ function Planner:Preview(index, context)
     end
     for id,q in pairs(index.quests) do
         local st=state(id)
-        if not st.turnedIn and not (context.mismatched and context.mismatched(id)) then
+        if not st.turnedIn and not (context.ignored and context.ignored[id]) and not (context.mismatched and context.mismatched(id)) then
             local phase=st.active and (st.ready and "turnin" or "objective") or "accept"
             -- Unknown capacity is not a promise that another quest can fit.
             if phase~="accept" or (number(context.free) and context.free>0) then
@@ -137,7 +137,7 @@ function Planner:Preview(index, context)
     return result
 end
 
-function Planner:LivePreview(zones)
+function Planner:LivePlan(zones)
     local guides,routes=ns.Modules.Guides,ns.Modules.SmartRoutes
     local nav,space,audit=ns.Modules.Navigator,ns.Modules.QuestLogSpace,ns.Modules.QuestAudit
     if not guides or not routes or not ns.char then return nil,"Log into a character first." end
@@ -145,8 +145,9 @@ function Planner:LivePreview(zones)
     local level=type(UnitLevel)=="function" and UnitLevel("player")
     local status=space and space:Status() or {}
     local index=self:Index(routes:ListGuides(nil,true),function(id) return guides:GetSteps(id) end,faction,zones)
-    return self:Preview(index,{
+    return self:Plan(index,{
         level=level, free=status.known and status.free or nil,
+        ignored=self:Settings().ignored,
         state=function(id) return routes:QuestState(id) end,
         distance=nav and function(s) return nav:DistanceForStep(s) end,
         mismatched=audit and function(id) return audit:IsMismatched(id) end,
@@ -154,41 +155,182 @@ function Planner:LivePreview(zones)
     })
 end
 
--- Preview is explicit and on demand, so no background scanning or route churn.
-function Planner:PrintPreview(msg)
-    local zones
-    msg=tostring(msg or ""):match("^%s*(.-)%s*$")
-    if msg~="" and msg~="all" then
-        zones={}
-        local requested={}
-        for zone in msg:gmatch("[^,]+") do requested[zone:match("^%s*(.-)%s*$"):lower()]=true end
-        for _,g in ipairs(ns.starterGuides or {}) do
-            if g.zone and requested[g.zone:lower()] then zones[g.zone]=true end
-        end
-        if not next(zones) then ns:Print("Unknown zone. Use /wfplan or /wfplan Westfall, Redridge Mountains.");return end
-    end
-    local result,err=self:LivePreview(zones)
-    if not result then ns:Print(err);return end
-    ns:Print("Route preview (experimental): "..result.indexed.." indexed quests, "..result.candidates.." current candidate actions.")
-    for i,stop in ipairs(result.stops) do
-        if i>8 then break end
-        local names={}
-        for j,r in ipairs(stop.rows) do
-            if j<=5 then names[#names+1]=r.step.title or tostring(r.questId) end
-        end
-        if #stop.rows>5 then names[#names+1]="+"..(#stop.rows-5).." more" end
-        local distance=stop.distance and string.format(" (%.0f yd straight-line)",stop.distance) or " (distance unknown)"
-        ns:Print(i..". "..stop.zone..distance..": "..table.concat(names,"; "))
-    end
-    ns:Print("Pickups require NPC confirmation. This preview does not switch guides, estimate XP/time, or change quest progress.")
+
+local ID="wayforth-adventure"
+Planner.id=ID
+local guide={id=ID,title="Intelligent Adventure (1-60)",zone="Adaptive leveling",levelMin=1,levelMax=60,
+    adaptive=true,steps={{id="adventure-start",action="manual",title="Start your adventure",
+    text="Select this guide to begin adaptive quest routing. Existing authored guides remain available."}}}
+function Planner:Settings()
+    if not ns.char then return {ignored={}} end
+    if type(ns.char.adventure)~="table" then ns.char.adventure={} end
+    local cfg=ns.char.adventure
+    if type(cfg.ignored)~="table" then cfg.ignored={} end
+    if type(cfg.zones)~="table" then cfg.zones=nil end
+    return cfg
 end
+function Planner:IsActive(id)
+    return (id or (ns.char and ns.char.activeGuide))==ID
+end
+local function currentLevel()
+    return type(UnitLevel)=="function" and number(UnitLevel("player"))
+end
+local function clone(s)
+    local row={}
+    for k,v in pairs(s) do row[k]=v end
+    return row
+end
+local function actionId(row)
+    return "adventure-"..row.questId.."-"..row.phase
+end
+local function valid(s,st)
+    if st.turnedIn then return false end
+    if s.action=="accept" then return not st.active end
+    if s.action=="objective" then return st.active and not st.ready end
+    if s.action=="turnin" then return st.active and st.ready end
+    return false
+end
+function Planner:Register()
+    local guides=ns.Modules.Guides
+    if guides and guides.RegisterAdaptive then guides:RegisterAdaptive(guide) end
+end
+function Planner:Install(rows)
+    local cfg=self:Settings()
+    local nextSteps={}
+    for _,r in ipairs(rows or {}) do
+        local s=clone(r.step)
+        s.id=actionId(r)
+        s.adventureSourceGuide=r.guideId
+        s.adventureSourceIndex=r.index
+        s.visit,s.concurrentQuestIds,s.condition=nil,nil,nil
+        s.optional=nil
+        s.zone=s.zone or r.zone
+        if s.action=="accept" then
+            if not s.adventureInstructions then s.text=(s.text or "Accept this quest.").." Confirm the quest is offered before accepting."; s.adventureInstructions=true end
+        end
+        nextSteps[#nextSteps+1]=s
+    end
+    if #nextSteps==0 then
+        local level=currentLevel()
+        nextSteps[1]={id="adventure-wait",action="manual",title=level and level>=60 and "Level 60 reached" or "No eligible quest stop",
+            text=level and level>=60 and "Congratulations! Choose another WayForth guide whenever you are ready."
+                or "Finish quests in your log, gain a level, or choose more zones. Use /wfadventure all to include all main zones. No quest or waypoint has been invented."}
+    end
+    guide.steps=nextSteps
+    cfg.stop=rows and #rows>0 and nextSteps[1].id or nil
+    local store=ns.char.guideProgress
+    store[ID]=store[ID] or {completed={},skipped={}}
+    local saved=store[ID]
+    saved.current=1
+    saved.currentStepId=nextSteps[1].id
+    saved.completed={}
+    saved.skipped={}
+    saved.awaitingQuestMatch=false
+    saved.routeMode="recommended"
+    ns:Call("Navigator","ResetTarget")
+    return true
+end
+
+-- Rebuild only when a real game event invalidates the current stop, or by explicit request.
+-- Keep the remaining NPC pickups together while the player is at that hub.
+function Planner:Update(force)
+    if not ns.char or self.updating then return false end
+    if not force and not self:IsActive() then return false end
+    if not force and not self.dirty then return false end
+    self.updating=true
+    local ok,changed=pcall(function()
+        local db=ns.Modules.Database
+        if not force and db and (db:Get("guidePaused")==true or db:Get("autoAdvance")==false) then return false end
+        self.dirty=false
+        local cfg=self:Settings()
+        local routes=ns.Modules.SmartRoutes
+        local space=ns.Modules.QuestLogSpace
+        local status=space and space:Status() or {}
+        local level=currentLevel()
+        local remaining,free={},status.known and status.free or 0
+        if not force and level and level<60 then
+            for _,s in ipairs(guide.steps) do
+                if s.questId and not cfg.ignored[s.questId] and valid(s,routes:QuestState(s.questId))
+                    and (s.action~="accept" or (free>0 and not routes:BlockedReason(s,guide.steps))) then
+                    if s.action=="accept" then free=free-1 end
+                    remaining[#remaining+1]={step=s,questId=s.questId,phase=s.action,guideId=s.adventureSourceGuide,
+                        index=s.adventureSourceIndex,zone=s.zone}
+                end
+            end
+            if #remaining==#guide.steps then return false end
+            if #remaining>0 then return self:Install(remaining) end
+        end
+        local plan,err=self:LivePlan(cfg.zones)
+        if not plan then error(err or "No route available") end
+        -- One actionable stop at a time, never a fake future quest completion.
+        return self:Install(plan.stops[1] and plan.stops[1].rows or {})
+    end)
+    self.updating=false
+    if not ok then
+        self.dirty=true
+        if ns.Modules.Diagnostics then ns.Modules.Diagnostics:Error("AdventurePlanner",changed) end
+        return false
+    end
+    return changed
+end
+function Planner:OnEvent()
+    if self:IsActive() then self.dirty=true end
+end
+function Planner:Prepare()
+    self:Register()
+    if self:IsActive() then self:Update(true) end
+end
+function Planner:Start(msg)
+    if not ns.char then ns:Print("Log into a character first.");return false end
+    local cfg=self:Settings()
+    msg=tostring(msg or ""):match("^%s*(.-)%s*$")
+    if msg=="reset" then cfg.ignored={}
+    elseif msg=="all" then cfg.zones=nil
+    elseif msg~="" then
+        local zones,requested={},{}
+        for z in msg:gmatch("[^,]+") do requested[z:match("^%s*(.-)%s*$"):lower()]=true end
+        for _,g in ipairs(ns.starterGuides or {}) do
+            if g.zone and requested[g.zone:lower()] then zones[g.zone]=true;requested[g.zone:lower()]=nil end
+        end
+        if next(requested) or not next(zones) then
+            ns:Print("Unknown zone. Use /wfadventure all or /wfadventure Westfall, Redridge Mountains.")
+            return false
+        end
+        cfg.zones=zones
+    end
+    local guides=ns.Modules.Guides
+    if not guides:SetActive(ID) then return false end
+    ns:Call("Tracker","Show")
+    ns:Call("Navigator","Refresh")
+    return true
+end
+function Planner:Skip()
+    local s=ns.Modules.Guides:CurrentStep(ID)
+    if not s or not s.questId then return false end
+    local cfg=self:Settings()
+    cfg.ignored[s.questId]=true
+    cfg.lastSkipped=s.questId
+    return self:Update(true)
+end
+function Planner:UndoSkip()
+    local cfg=self:Settings()
+    if not cfg.lastSkipped then return false end
+    cfg.ignored[cfg.lastSkipped]=nil
+    cfg.lastSkipped=nil
+    return self:Update(true)
+end
+function Planner:Next()
+    -- Next is not a substitute for actual quest state. Use explicit Skip if needed.
+    if not self:Update(false) then ns:Print("Finish the current action or use Skip. Quest completion is verified by the game.") end
+end
+Planner:Register()
 if type(SlashCmdList)=="table" then
-    SLASH_WAYFORTHADVENTUREPLAN1="/wfplan"
-    SlashCmdList.WAYFORTHADVENTUREPLAN=function(msg)
-        local ok,err=pcall(Planner.PrintPreview,Planner,msg)
+    SLASH_WAYFORTHADVENTURE1="/wfadventure"
+    SlashCmdList.WAYFORTHADVENTURE=function(msg)
+        local ok,err=pcall(Planner.Start,Planner,msg)
         if not ok then
             if ns.Modules.Diagnostics then ns.Modules.Diagnostics:Error("AdventurePlanner",err) end
-            ns:Print("Route preview unavailable; existing guide unchanged.")
+            ns:Print("Adventure route unavailable. Existing authored guides remain available.")
         end
     end
 end

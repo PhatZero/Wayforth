@@ -462,6 +462,9 @@ function Tracker:MakeFrame()
             return
         end
         local g=ns.Modules.Guides
+        if g:GetGuide().adaptive and ns.Modules.AdventurePlanner then
+            ns.Modules.AdventurePlanner:Next();Tracker:Refresh();return
+        end
         local p=g:GetProgress()
         if p then
             local nav=ns.Modules.Navigator

@@ -26,7 +26,7 @@ local states={[1]={active=true,ready=true},[5]={active=true},[6]={active=true,re
 local context={level=10,free=4,state=function(id) return states[id] or {} end,
     distance=function(s) return s.x==40 and 300 or 10 end,
     progress=function() return {skipped={["14-accept"]=true}} end}
-local res=p:Preview(index,context)
+local res=p:Plan(index,context)
 assert(res.candidates==6,"expected 3 active and 3 eligible pickups")
 assert(res.stops[1].phase=="turnin" and #res.stops[1].rows==2)
 local found={}
@@ -35,13 +35,36 @@ assert(found[1].phase=="turnin" and found[5].phase=="objective")
 assert(found[2] and found[8] and found[11] and found[11].distance==nil)
 for _,id in ipairs({3,4,7,9,10,12,13,14}) do assert(not found[id],"unsafe candidate "..id) end
 context.free=0
-assert(p:Preview(index,context).candidates==3)
+assert(p:Plan(index,context).candidates==3)
 context.free=nil
-assert(p:Preview(index,context).candidates==3)
+assert(p:Plan(index,context).candidates==3)
 context.free=1
-assert(p:Preview(index,context).candidates==4)
+assert(p:Plan(index,context).candidates==4)
 context.level=60
-assert(p:Preview(index,context).candidates==0)
+assert(p:Plan(index,context).candidates==0)
 assert(p:Index(guides,get,"Alliance",{Westfall=true}).count==13)
 assert(p:Index(guides,get,nil).count==0)
 print("AdventurePlanner: dedupe, phases, faction, gates, log capacity and distance passed")
+
+-- Live installation preserves the source guide and groups current NPC tasks.
+ns.char={guideProgress={a={current=3,completed={keep=true}}},activeGuide=p.id}
+ns.Call=function() return true end
+ns.Modules.SmartRoutes={QuestState=function(_,id) return states[id] or {} end}
+ns.Modules.QuestLogSpace={Status=function() return {known=true,free=4} end}
+local runtimeGuide
+ns.Modules.Guides={RegisterAdaptive=function(_,g) runtimeGuide=g end,CurrentStep=function() return runtimeGuide.steps[1] end}
+UnitLevel=function() return 10 end
+p:Register()
+context.level=10;context.free=4
+p.LivePlan=function() return p:Plan(index,context) end
+assert(p:Update(true))
+assert(runtimeGuide.steps[1].questId==1 and runtimeGuide.steps[2].questId==6)
+assert(ns.char.guideProgress.a.current==3 and ns.char.guideProgress.a.completed.keep)
+states[1].turnedIn=true
+p:OnEvent();assert(p:Update(false))
+assert(#runtimeGuide.steps==1 and runtimeGuide.steps[1].questId==6)
+states[6].turnedIn=true
+p:OnEvent();assert(p:Update(false))
+assert(runtimeGuide.steps[1].questId==5 and runtimeGuide.steps[1].action=="objective")
+assert(not p:Update(false))
+print("AdventurePlanner: actual guide installation and live stop progression passed")

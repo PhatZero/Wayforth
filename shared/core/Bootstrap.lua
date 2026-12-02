@@ -28,6 +28,7 @@ local function dispatch(event, ...)
         if ns.state.loggedIn then return end
         ns.state.loggedIn = true
         invoke("Character", "Capture")
+        invoke("AdventurePlanner", "Prepare")
         invoke("Guides", "GetProgress")
         invoke("ProfessionGuides", "Initialize")
         invoke("QuestCleanup", "Initialize")
@@ -51,6 +52,7 @@ local function dispatch(event, ...)
         if event == "QUEST_ACCEPTED" or event == "QUEST_TURNED_IN" or event == "QUEST_REMOVED" then
             ns:Call("Guides", "RecordQuestEvent", event, ...)
         end
+        ns:Call("AdventurePlanner", "OnEvent")
         ns:Call("QuestLogSpace", "Notify")
         local ok, advanced = ns:Call("Guides", "Sync")
         local routeOK, rerouted
@@ -124,6 +126,10 @@ local function dispatch(event, ...)
             ns.state.lastHubEventAt = nil
         end
         ns:Call("Character", "Capture")
+        if event=="PLAYER_LEVEL_UP" or event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" then
+            ns:Call("AdventurePlanner","OnEvent")
+            if ns.Modules.AdventurePlanner and ns.Modules.AdventurePlanner:IsActive() then ns:Call("Guides","Sync") end
+        end
         if event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
             ns:Call("NextZone", "OnZoneChanged")
         end
