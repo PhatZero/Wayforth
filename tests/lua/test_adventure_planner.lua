@@ -1,0 +1,47 @@
+local ns={Modules={}}
+function ns:RegisterModule(name,m) self.Modules[name]=m end
+assert(loadfile("shared/core/AdventurePlanner.lua"))("WayForth",ns)
+local p=ns.Modules.AdventurePlanner
+local function step(id,action,extra)
+    local s={id=id.."-"..action,questId=id,action=action,level=10,minLevel=8,mapId=1,x=20,y=30,hub="NPC"}
+    for k,v in pairs(extra or {}) do s[k]=v end
+    return s
+end
+local guides={{id="a",faction="Alliance",zone="Westfall"},{id="b",faction="Alliance",zone="Redridge"},
+    {id="h",faction="Horde",zone="Westfall"},{id="chapter",faction="Alliance",zone="Westfall",generatedChapter=true},
+    {id="d",faction="Alliance",zone="Westfall",isDungeon=true}}
+local steps={
+    a={step(1,"accept"),step(1,"objective"),step(1,"turnin"),step(2,"accept"),step(3,"accept",{requires={99}}),
+        step(4,"accept",{minLevel=11}),step(5,"objective"),step(6,"turnin"),step(7,"accept",{optional=true}),
+        step(8,"accept",{requiresAny={98,100}}),step(9,"accept",{level=2}),step(10,"accept",{condition={requiresSteps={"checkpoint"}}}),
+        step(11,"accept",{x=0}),step(12,"accept",{minLevel=false}),step(13,"turnin")},
+    b={step(1,"accept"),step(14,"accept",{hub="Other NPC",x=40})},
+    h={step(80,"accept")},chapter={step(81,"accept")},d={step(82,"accept")}
+}
+local function get(id) return steps[id] end
+local index=p:Index(guides,get,"Alliance")
+assert(index.count==14 and #index.quests[1].phases.accept==2)
+assert(not index.quests[80] and not index.quests[81] and not index.quests[82])
+local states={[1]={active=true,ready=true},[5]={active=true},[6]={active=true,ready=true},[100]={turnedIn=true},[13]={turnedIn=true}}
+local context={level=10,free=4,state=function(id) return states[id] or {} end,
+    distance=function(s) return s.x==40 and 300 or 10 end,
+    progress=function() return {skipped={["14-accept"]=true}} end}
+local res=p:Preview(index,context)
+assert(res.candidates==6,"expected 3 active and 3 eligible pickups")
+assert(res.stops[1].phase=="turnin" and #res.stops[1].rows==2)
+local found={}
+for _,stop in ipairs(res.stops) do for _,row in ipairs(stop.rows) do found[row.questId]=row end end
+assert(found[1].phase=="turnin" and found[5].phase=="objective")
+assert(found[2] and found[8] and found[11] and found[11].distance==nil)
+for _,id in ipairs({3,4,7,9,10,12,13,14}) do assert(not found[id],"unsafe candidate "..id) end
+context.free=0
+assert(p:Preview(index,context).candidates==3)
+context.free=nil
+assert(p:Preview(index,context).candidates==3)
+context.free=1
+assert(p:Preview(index,context).candidates==4)
+context.level=60
+assert(p:Preview(index,context).candidates==0)
+assert(p:Index(guides,get,"Alliance",{Westfall=true}).count==13)
+assert(p:Index(guides,get,nil).count==0)
+print("AdventurePlanner: dedupe, phases, faction, gates, log capacity and distance passed")

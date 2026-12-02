@@ -62,4 +62,5 @@ UI/Tracker.lua
 UI/Window.lua
 UI/Modern.lua
 UI/Minimap.lua
+Core/AdventurePlanner.lua
 Core/Bootstrap.lua

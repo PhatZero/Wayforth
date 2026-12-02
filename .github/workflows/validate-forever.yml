@@ -150,6 +150,8 @@ jobs:
           lua5.1 tests/lua/test_horde_progression.lua
           lua5.1 tests/lua/test_chapter_travel.lua
           lua5.1 tests/lua/test_xp_progression.lua
+      - name: Verify intelligent adventure preview safety
+        run: lua5.1 tests/lua/test_adventure_planner.lua
       - name: Run manifest and offline tests
         run: python3 -m unittest discover -s tests -v
       - name: Build installable addon ZIP
