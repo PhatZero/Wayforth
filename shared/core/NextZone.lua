@@ -302,7 +302,7 @@ function Zones:Options(force)
     if not enabled() or not self.ready then return {} end
     local guides,routes=ns.Modules.Guides,ns.Modules.SmartRoutes
     local current=guides:GetGuide()
-    if not current then return {} end
+    if not current or current.adaptive then return {} end
     local level=type(UnitLevel)=="function" and UnitLevel("player") or 1
     local now=clock()
     local xp=self:XPState()

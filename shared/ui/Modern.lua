@@ -561,6 +561,68 @@ function UI:StepPreview(instructions,width)
     scroll:Show()
 end
 
+-- Adaptive guide setup is a real start/resume action, not a preview.
+function UI:AdventureDetails(width)
+    local planner=ns.Modules.AdventurePlanner
+    local cfg=planner:Settings()
+    local zones=planner:Zones()
+    local choices=self.adventureZones
+    if not choices then
+        choices={}
+        for _,z in ipairs(zones) do choices[z.name]=not cfg.zones or cfg.zones[z.name]==true end
+        self.adventureZones=choices
+    end
+    self:Title("Intelligent Adventure", "Choose your zones and let WayForth guide your leveling.",width)
+    local selected=0
+    for _,z in ipairs(zones) do if choices[z.name] then selected=selected+1 end end
+    self:Label("advCount",selected.." of "..#zones.." zones selected",8,64,width-16,12,theme.gold)
+    self:Button("advAll","Select All",8,89,115,30,function()
+        for _,z in ipairs(zones) do choices[z.name]=true end
+        UI:Refresh()
+    end)
+    self:Button("advNone","Clear All",130,89,115,30,function()
+        for _,z in ipairs(zones) do choices[z.name]=false end
+        UI:Refresh()
+    end)
+    local perPage=12
+    local pages=math.max(1,math.ceil(#zones/perPage))
+    self.adventurePage=math.max(1,math.min(pages,self.adventurePage or 1))
+    local w=math.floor((width-24)/2)
+    for i=1,perPage do
+        local z=zones[(self.adventurePage-1)*perPage+i]
+        if z then
+            local name=z.name
+            local x=8+((i-1)%2)*(w+8)
+            local y=132+math.floor((i-1)/2)*37
+            self:Button("advZone"..i,(choices[name] and "[x] " or "[ ] ")..name,x,y,w,32,function()
+                choices[name]=not choices[name]
+                UI:Refresh()
+            end)
+        end
+    end
+    self:Button("advPrev","Previous",8,365,100,30,function()
+        UI.adventurePage=math.max(1,UI.adventurePage-1);UI:Refresh()
+    end)
+    self:Label("advPage","Page "..self.adventurePage.." / "..pages,116,372,120,11,theme.ivory)
+    self:Button("advNext","Next",width-108,365,100,30,function()
+        UI.adventurePage=math.min(pages,UI.adventurePage+1);UI:Refresh()
+    end)
+    local y=math.max(405,(self.page:GetHeight() or 460)-43)
+    local bw=math.floor((width-32)/3)
+    self:Button("advBack","Back",8,y,bw,35,function()
+        UI.adventureZones=nil;UI:ShowTab("Guide Library")
+    end)
+    self:Button("advReset","Restore Skips",16+bw,y,bw,35,function()
+        cfg.ignored={};cfg.lastSkipped=nil
+        ns:Print("Skipped adventure quests restored.")
+    end)
+    self:Button("advStart","Start Adventure",24+2*bw,y,bw,35,function()
+        if planner:ApplyZones(selected==#zones and nil or choices) then
+            UI.adventureZones=nil;UI:Hide()
+        end
+    end,"primary")
+end
+
 function UI:Refresh()
     if not self.frame then return end
     self:RefreshFooter()
@@ -887,6 +949,7 @@ function UI:Refresh()
     elseif tab == "Guide Details" then
         local selected = safeGuide(self.selectedGuideId) or active
         if not selected then self:ShowTab("Guide Library"); return end
+        if selected.adaptive and ns.Modules.AdventurePlanner then self:AdventureDetails(width);return end
         local routing = ns.Modules.SmartRoutes
         local steps = guides:GetSteps(selected.id)
         local saved = guides:GetProgress(selected.id)

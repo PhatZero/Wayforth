@@ -206,7 +206,7 @@ end
 function Guides:SetActive(id)
     if not byId[id] or not ns.char or #self:GetSteps(id) == 0 then return false end
     if byId[id].adaptive and ns.Modules.AdventurePlanner then
-        ns.Modules.AdventurePlanner:Update(true)
+        if not ns.Modules.AdventurePlanner:Update(true) then return false end
     end
     ns.char.activeGuide = id
     ns.char.recentGuides = type(ns.char.recentGuides) == "table" and ns.char.recentGuides or {}

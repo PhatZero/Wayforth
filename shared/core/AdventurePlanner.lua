@@ -214,7 +214,7 @@ function Planner:Install(rows)
         local level=currentLevel()
         nextSteps[1]={id="adventure-wait",action="manual",title=level and level>=60 and "Level 60 reached" or "No eligible quest stop",
             text=level and level>=60 and "Congratulations! Choose another WayForth guide whenever you are ready."
-                or "Finish quests in your log, gain a level, or choose more zones. Use /wfadventure all to include all main zones. No quest or waypoint has been invented."}
+                or "Finish quests in your log, gain a level, or choose more zones. Open Intelligent Adventure in the Guide Library to include all main zones. No quest or waypoint has been invented."}
     end
     guide.steps=nextSteps
     cfg.stop=rows and #rows>0 and nextSteps[1].id or nil
@@ -284,7 +284,7 @@ function Planner:Start(msg)
     if not ns.char then ns:Print("Log into a character first.");return false end
     local cfg=self:Settings()
     msg=tostring(msg or ""):match("^%s*(.-)%s*$")
-    if msg=="reset" then cfg.ignored={}
+    if msg=="reset" then cfg.ignored={};cfg.lastSkipped=nil
     elseif msg=="all" then cfg.zones=nil
     elseif msg~="" then
         local zones,requested={},{}
@@ -293,7 +293,7 @@ function Planner:Start(msg)
             if g.zone and requested[g.zone:lower()] then zones[g.zone]=true;requested[g.zone:lower()]=nil end
         end
         if next(requested) or not next(zones) then
-            ns:Print("Unknown zone. Use /wfadventure all or /wfadventure Westfall, Redridge Mountains.")
+            ns:Print("Unknown zone. Choose zones in the Guide Library.")
             return false
         end
         cfg.zones=zones
@@ -319,18 +319,32 @@ function Planner:UndoSkip()
     cfg.lastSkipped=nil
     return self:Update(true)
 end
+function Planner:Zones()
+    local faction=type(UnitFactionGroup)=="function" and UnitFactionGroup("player")
+    local zones,seen={},{}
+    for _,g in ipairs(ns.starterGuides or {}) do
+        if g.faction==faction and g.zone and not seen[g.zone] and not g.isDungeon and not g.isProfession
+            and not g.isOptional and not g.generatedChapter and not g.factionProgression and not g.allianceProgression
+            and not tostring(g.id):find("^zephras%-") then
+            zones[#zones+1]={name=g.zone,level=g.levelMin or 1}
+            seen[g.zone]=true
+        end
+    end
+    table.sort(zones,function(a,b) if a.level==b.level then return a.name<b.name end return a.level<b.level end)
+    return zones
+end
+function Planner:ApplyZones(zones)
+    local copy, count={},0
+    for _,z in ipairs(self:Zones()) do
+        if zones==nil or zones[z.name] then copy[z.name]=true;count=count+1 end
+    end
+    if count==0 then ns:Print("Select at least one zone.");return false end
+    local cfg=self:Settings()
+    cfg.zones=zones and copy or nil
+    return self:Start("")
+end
 function Planner:Next()
     -- Next is not a substitute for actual quest state. Use explicit Skip if needed.
     if not self:Update(false) then ns:Print("Finish the current action or use Skip. Quest completion is verified by the game.") end
 end
 Planner:Register()
-if type(SlashCmdList)=="table" then
-    SLASH_WAYFORTHADVENTURE1="/wfadventure"
-    SlashCmdList.WAYFORTHADVENTURE=function(msg)
-        local ok,err=pcall(Planner.Start,Planner,msg)
-        if not ok then
-            if ns.Modules.Diagnostics then ns.Modules.Diagnostics:Error("AdventurePlanner",err) end
-            ns:Print("Adventure route unavailable. Existing authored guides remain available.")
-        end
-    end
-end
