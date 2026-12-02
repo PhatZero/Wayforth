@@ -68,3 +68,23 @@ p:OnEvent();assert(p:Update(false))
 assert(runtimeGuide.steps[1].questId==5 and runtimeGuide.steps[1].action=="objective")
 assert(not p:Update(false))
 print("AdventurePlanner: actual guide installation and live stop progression passed")
+
+-- Active quests remain eligible outside chosen zones and despite old authored flags.
+context.level=10;context.free=4;context.zones={Redridge=true};context.liveFallback=true
+states[1]={active=true};states[5]={active=true}
+local out=p:Plan(index,context)
+local foundActive=false
+for _,stop in ipairs(out.stops) do for _,row in ipairs(stop.rows) do
+    if row.questId==1 and row.phase=="objective" then foundActive=true end
+    assert(row.phase~="accept" or row.zone=="Redridge")
+end end
+assert(foundActive)
+local xp,maxXP,now=10,100,0
+UnitXP=function() return xp end
+UnitXPMax=function() return maxXP end
+GetTime=function() return now end
+p:SampleXP(true)
+xp=40;now=120;p:SampleXP()
+local pace=p:Pace()
+assert(pace and pace.xpHour==900 and pace.minutes==4)
+print("AdventurePlanner: selected zones, live active quests, and measured pace passed")

@@ -1514,6 +1514,9 @@ function Tracker:Refresh()
     local space=ns.Modules.QuestLogSpace
     local logStatus=space and space:Status()
     self.logWarning=space and space:Message(logStatus)
+    if g.adaptive and ns.Modules.AdventurePlanner then
+        self.stepCount:SetText("Level "..tostring(type(UnitLevel)=="function" and UnitLevel("player") or "?").." | "..ns.Modules.AdventurePlanner:PaceText())
+    end
     if self.logWarning then self.stepCount:SetText(self.logWarning) end
     self.stepCount:SetTextColor(unpack(self.logWarning and theme.gold or theme.teal))
     self.stepTitle:SetText(step.title or "Next objective")

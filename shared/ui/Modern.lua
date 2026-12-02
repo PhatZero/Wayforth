@@ -442,8 +442,10 @@ function UI:FilterGuides()
     end
     table.sort(result, function(a,b)
         local active = ns.char and ns.char.activeGuide
+        if a.id == b.id then return false end
         if a.id == active then return true end
         if b.id == active then return false end
+        if a.adaptive~=b.adaptive and (a.adaptive or b.adaptive) then return a.adaptive==true end
         local amin, bmin = a.levelMin or 1, b.levelMin or 1
         local amax, bmax = a.levelMax or amin, b.levelMax or bmin
         if view == "near" then

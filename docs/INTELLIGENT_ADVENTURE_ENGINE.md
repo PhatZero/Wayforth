@@ -20,3 +20,6 @@ Select Intelligent Adventure (1-60) in the existing guide library. Choose zones 
 
 ## Release gate
 Do not merge or publish until remaining route features, automated tests and owner in-game QA are complete.
+
+## 1.2b1 QA candidate
+Live route changes: active quests remain eligible outside selected zones, nearby pickups are preferred when feasible, same-NPC stops expose existing visit UI, missing objective phases use live quest-log instructions without fabricated pins, local XP/hour and next-level estimates are measured after one minute, exact observed NPC gossip can warn about an unavailable quest, and automatic side quest cleanup is suppressed while the adaptive guide is active. Remaining limitations: no precomputed end-to-end XP simulation, verified transport network, full dungeon catalog, or community synchronization. In-game QA is required. No public release.

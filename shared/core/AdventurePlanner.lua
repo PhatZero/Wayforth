@@ -81,6 +81,7 @@ function Planner:Plan(index, context)
     local rows={}
     local function less(a,b)
         if a.priority~=b.priority then return a.priority<b.priority end
+        if context.currentMap and (a.localMap==true)~=(b.localMap==true) then return a.localMap==true end
         if (a.distance~=nil)~=(b.distance~=nil) then return a.distance~=nil end
         if a.distance and a.distance~=b.distance then return a.distance<b.distance end
         if a.questId~=b.questId then return a.questId<b.questId end
@@ -99,13 +100,27 @@ function Planner:Plan(index, context)
                     local saved=context.progress and context.progress(r.guideId) or {}
                     saved=saved or {}
                     local key=s.id or r.index
-                    if not (saved.skipped or {})[key] and not (saved.completed or {})[key]
-                        and (st.active or (not s.optional and gates(s,state,level,saved.completed or {})
+                    if (st.active or (not (saved.skipped or {})[key] and not (saved.completed or {})[key]))
+                        and (st.active or (allowedZones(context.zones,r.zone) and not s.optional and gates(s,state,level,saved.completed or {})
                             and number(s.level) and s.level>=level-4 and s.level<=level+2)) then
                         local d=point(s) and context.distance and number(context.distance(s)) or nil
                         local row={questId=id,guideId=r.guideId,index=r.index,zone=r.zone,step=s,
                             phase=phase,distance=d,priority=phase=="turnin" and 1 or phase=="objective" and 2 or 3}
+                        if context.nearbyPickups and phase=="accept" and d and d<=80 then row.priority=1.5 end
+                        if context.currentMap and s.mapId==context.currentMap then row.localMap=true end
                         if not best or less(row,best) then best=row end
+                    end
+                end
+                -- Some source guides omit the work phase. An accepted quest with
+                -- an incomplete live log is still actionable; never use its pickup as a destination.
+                if not best and context.liveFallback and phase=="objective" then
+                    local r=q.phases.accept[1] or q.phases.turnin[1]
+                    if r then
+                        local name=r.step.questName or tostring(r.step.title or id):gsub("^Pick up:%s*",""):gsub("^Complete:%s*","")
+                        best={questId=id,guideId=r.guideId,index=r.index,zone=r.zone,phase="objective",priority=2,
+                            step={questId=id,action="objective",title="Work on: "..name,questName=name,
+                                text="Complete the remaining requirements in your quest log.",useLiveInstructions=true,
+                                liveLocationOnly=true,zone=r.zone,level=r.step.level}}
                     end
                 end
                 if best then rows[#rows+1]=best end
@@ -144,10 +159,11 @@ function Planner:LivePlan(zones)
     local faction=type(UnitFactionGroup)=="function" and UnitFactionGroup("player")
     local level=type(UnitLevel)=="function" and UnitLevel("player")
     local status=space and space:Status() or {}
-    local index=self:Index(routes:ListGuides(nil,true),function(id) return guides:GetSteps(id) end,faction,zones)
+    local index=self:Index(routes:ListGuides(nil,true),function(id) return guides:GetSteps(id) end,faction,nil)
     return self:Plan(index,{
         level=level, free=status.known and status.free or nil,
-        ignored=self:Settings().ignored,
+        ignored=self:Settings().ignored,zones=zones,liveFallback=true,nearbyPickups=true,
+        currentMap=C_Map and type(C_Map.GetBestMapForUnit)=="function" and C_Map.GetBestMapForUnit("player") or nil,
         state=function(id) return routes:QuestState(id) end,
         distance=nav and function(s) return nav:DistanceForStep(s) end,
         mismatched=audit and function(id) return audit:IsMismatched(id) end,
@@ -203,12 +219,17 @@ function Planner:Install(rows)
         s.adventureSourceGuide=r.guideId
         s.adventureSourceIndex=r.index
         s.visit,s.concurrentQuestIds,s.condition=nil,nil,nil
+        if s.action=="objective" then s.useLiveInstructions=true end
         s.optional=nil
         s.zone=s.zone or r.zone
         if s.action=="accept" then
             if not s.adventureInstructions then s.text=(s.text or "Accept this quest.").." Confirm the quest is offered before accepting."; s.adventureInstructions=true end
         end
         nextSteps[#nextSteps+1]=s
+    end
+    if #nextSteps>1 and nextSteps[1].action~="objective" then
+        local visit={id="adventure-hub-"..nextSteps[1].id,title="Quest giver visit: "..tostring(nextSteps[1].hub or nextSteps[1].zone or "current stop")}
+        for _,s in ipairs(nextSteps) do s.visit=visit end
     end
     if #nextSteps==0 then
         local level=currentLevel()
@@ -218,6 +239,7 @@ function Planner:Install(rows)
     end
     guide.steps=nextSteps
     cfg.stop=rows and #rows>0 and nextSteps[1].id or nil
+    self.availabilityNotice=nil
     local store=ns.char.guideProgress
     store[ID]=store[ID] or {completed={},skipped={}}
     local saved=store[ID]
@@ -345,6 +367,60 @@ function Planner:ApplyZones(zones)
 end
 function Planner:Next()
     -- Next is not a substitute for actual quest state. Use explicit Skip if needed.
+    self.dirty=true
     if not self:Update(false) then ns:Print("Finish the current action or use Skip. Quest completion is verified by the game.") end
 end
 Planner:Register()
+
+local function api(fn,...)
+    if type(fn)~="function" then return nil end
+    local ok,a=pcall(fn,...)
+    if ok then return a end
+end
+function Planner:SampleXP(reset)
+    local level,xp,maxXP=number(api(UnitLevel,"player")),number(api(UnitXP,"player")),number(api(UnitXPMax,"player"))
+    local now=number(api(GetTime))
+    if not level or not xp or not maxXP or maxXP==0 or not now then return end
+    if not self.pace or reset then self.pace={start=now,earned=0,level=level,xp=xp,maxXP=maxXP};return end
+    local p=self.pace
+    local gain=0
+    if level==p.level then gain=math.max(0,xp-p.xp)
+    elseif level==p.level+1 then gain=math.max(0,p.maxXP-p.xp)+xp end
+    p.earned=p.earned+gain
+    p.level,p.xp,p.maxXP=level,xp,maxXP
+end
+function Planner:Pace()
+    local p=self.pace
+    local now=number(api(GetTime))
+    if not p or not now or now-p.start<60 or p.earned<=0 or p.level>=60 then return nil end
+    local rate=p.earned*3600/(now-p.start)
+    return {xpHour=rate,minutes=math.max(0,p.maxXP-p.xp)*60/rate}
+end
+function Planner:PaceText()
+    local p=self:Pace()
+    if not p then return "Measuring XP/hour" end
+    return string.format("%.1fk XP/h | ~%dm to next level",p.xpHour/1000,math.ceil(p.minutes))
+end
+-- Local observation of a live gossip list only. A missing API or unrelated NPC
+-- is never evidence that a quest is unavailable. Do not auto-skip a quest.
+function Planner:CheckGossip()
+    if not self:IsActive() then return end
+    local step=ns.Modules.Guides:CurrentStep()
+    if not step or step.action~="accept" or not step.questId then return end
+    local q=(ns.foreverDBQuests or {})[step.questId]
+    local pickup=q and q.source=="forever" and q.pickup
+    if not pickup or pickup.kind~="npc" or not number(pickup.id) then return end
+    local guid=api(UnitGUID,"npc") or api(UnitGUID,"target")
+    local npc=type(guid)=="string" and tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
+    if npc~=pickup.id then return end
+    local offered=api(C_GossipInfo and C_GossipInfo.GetAvailableQuests)
+    if type(offered)~="table" then return end
+    for _,quest in ipairs(offered) do
+        if quest.questID==step.questId then self.availabilityNotice=nil;return end
+    end
+    if ns.Modules.SmartRoutes:QuestState(step.questId).active then return end
+    if self.availabilityNotice~=step.questId then
+        self.availabilityNotice=step.questId
+        ns:Print("This NPC is not currently offering "..(step.questName or step.title or "the quest")..". Check prerequisites or use Skip to continue. No quest was abandoned.")
+    end
+end

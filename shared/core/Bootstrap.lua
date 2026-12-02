@@ -29,6 +29,7 @@ local function dispatch(event, ...)
         ns.state.loggedIn = true
         invoke("Character", "Capture")
         invoke("AdventurePlanner", "Prepare")
+        ns:Call("AdventurePlanner","SampleXP",true)
         invoke("Guides", "GetProgress")
         invoke("ProfessionGuides", "Initialize")
         invoke("QuestCleanup", "Initialize")
@@ -126,6 +127,7 @@ local function dispatch(event, ...)
             ns.state.lastHubEventAt = nil
         end
         ns:Call("Character", "Capture")
+        if event=="PLAYER_XP_UPDATE" or event=="PLAYER_LEVEL_UP" then ns:Call("AdventurePlanner","SampleXP") end
         if event=="PLAYER_LEVEL_UP" or event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" then
             ns:Call("AdventurePlanner","OnEvent")
             if ns.Modules.AdventurePlanner and ns.Modules.AdventurePlanner:IsActive() then ns:Call("Guides","Sync") end
