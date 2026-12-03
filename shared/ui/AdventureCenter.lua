@@ -38,7 +38,8 @@ function Center:Log()
             info={title=title,isHeader=header,questID=id}
         end
         local id=num(info.questID)
-        if id and id>0 and not seen[id] and not public(info.isHeader) and not public(info.isHidden) then
+        local header,hidden=public(info.isHeader),public(info.isHidden)
+        if id and id>0 and not seen[id] and header~=true and header~=1 and hidden~=true and hidden~=1 then
             seen[id]=true
             log[#log+1]={id=id,title=str(info.title) or "Quest "..id}
         end
@@ -47,7 +48,7 @@ function Center:Log()
 end
 -- The model is independently testable and never changes a quest, cursor, or pin.
 function Center:Model(args)
-    local rows,routeIDs,seen={}, {}, {}
+    local rows,routeIDs,seen,shownPhases={}, {}, {}, {}
     local current=args.current or {}
     local steps=args.steps or {}
     local upcoming=args.upcoming or {}
@@ -61,6 +62,7 @@ function Center:Model(args)
         if id then routeIDs[id]=true end
         local snap=id and snapshot(id)
         local phase=s.action
+        if id then shownPhases[tostring(id)..":"..tostring(phase)]=true end
         local done=snap and (snap.state=="turnedIn" or phase=="accept" and snap.active or phase=="objective" and snap.ready)
         local prefix=phase=="accept" and "Accept " or phase=="turnin" and "Turn in " or phase=="objective" and "Complete " or ""
         add(phase or "manual",prefix..name(s),nil,i,done)
@@ -68,7 +70,10 @@ function Center:Model(args)
             for _,r in ipairs(snap.rows or {}) do
                 if not r.heading then add("objective",r.display or r.text or "Objective",nil,nil,r.finished) end
             end
-            if snap.failed then add("notice","Quest failed",snap.status) end
+            if snap.failed then add("notice","Quest failed",snap.status)
+            elseif #(snap.rows or {})==0 and not snap.ready then add("detail",str(s.text) or snap.status or "Check the quest log.") end
+        elseif phase=="objective" and str(s.text) then
+            add("detail",s.text)
         elseif phase=="manual" or not id then
             if str(s.text) and s.text~=s.title then add("detail",s.text) end
         end
@@ -100,8 +105,17 @@ function Center:Model(args)
     local upcomingRows={}
     for _,entry in ipairs(upcoming) do
         if entry.questId then routeIDs[entry.questId]=true end
-        if not entry.index or entry.index==0 or not seen[entry.index] then
+        if (not entry.questId or not shownPhases[tostring(entry.questId)..":"..tostring(entry.phase)])
+            and (not entry.index or entry.index==0 or not seen[entry.index]) then
             upcomingRows[#upcomingRows+1]=entry
+        end
+    end
+    local other={}
+    for _,q in ipairs(active) do if not routeIDs[q.id] then other[#other+1]=q end end
+    if #other>0 then
+        add("heading","IN YOUR QUEST LOG ("..#other..")")
+        for _,q in ipairs(other) do
+            add("other",q.title,"Not on displayed route")
         end
     end
     if #upcomingRows>0 then
@@ -116,14 +130,6 @@ function Center:Model(args)
                     end
                 end
             end
-        end
-    end
-    local other={}
-    for _,q in ipairs(active) do if not routeIDs[q.id] then other[#other+1]=q end end
-    if #other>0 then
-        add("heading","IN YOUR QUEST LOG ("..#other..")")
-        for _,q in ipairs(other) do
-            add("other",q.title,"Not on displayed route")
         end
     end
     if args.logUnknown then add("detail","Quest log details unavailable.") end
@@ -290,6 +296,7 @@ function Center:Render(tracker)
     self.scroll:SetVerticalScroll(math.min(self.maxScroll,self.scroll:GetVerticalScroll()))
     local stats,fraction=self:Stats()
     self.stats:SetText(stats)
+    if tracker.progressBar then tracker.progressBar:SetWidth(math.max(1,(tracker.frame:GetWidth()-83)*fraction)) end
     self.fill:SetWidth(math.max(1,(tracker.frame:GetWidth()-38)*fraction))
 end
 function Center:Hide()

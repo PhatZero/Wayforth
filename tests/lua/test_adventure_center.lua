@@ -22,3 +22,56 @@ local step={questId=7,questName="Seven",action="objective"}
 rows=c:Model({current=step,index=1,steps={step},snapshot=function() return {active=true,rows={{display="Collect 3/6"}}} end})
 assert(rows[3].title=="Collect 3/6")
 print("AdventureCenter: hub, travel, live counters, upcoming actions, and off-route log passed")
+
+-- Actual center frame rendering, including resize and hide without replacing chrome.
+local function widget()
+    local w={shown=true,width=500,height=300,text="",scroll=0}
+    function w:SetPoint() end
+    function w:ClearAllPoints() end
+    function w:SetWidth(v) self.width=v end
+    function w:SetHeight(v) self.height=v end
+    function w:SetSize(a,b) self.width,self.height=a,b end
+    function w:GetWidth() return self.width end
+    function w:GetHeight() return self.height end
+    function w:Show() self.shown=true end
+    function w:Hide() self.shown=false end
+    function w:IsShown() return self.shown end
+    function w:SetText(v) self.text=v end
+    function w:SetTextColor() end
+    function w:SetWordWrap() end
+    function w:GetStringHeight() return math.max(12,math.ceil(#self.text/40)*12) end
+    function w:SetColorTexture() end
+    function w:SetAllPoints() end
+    function w:CreateTexture() return widget() end
+    function w:EnableMouse() end
+    function w:EnableMouseWheel() end
+    function w:SetScript() end
+    function w:SetScrollChild() end
+    function w:SetVerticalScroll(v) self.scroll=v end
+    function w:GetVerticalScroll() return self.scroll end
+    return w
+end
+CreateFrame=function() return widget() end
+local color={1,1,1,1}
+local theme={teal=color,muted=color,gold=color,ivory=color,green=color,panel=color}
+function theme:Text(_,caption) local w=widget();w:SetText(caption);return w end
+function theme:Button() return widget() end
+function theme:Panel() return widget() end
+ns.Modules.Theme=theme
+assert(loadfile("shared/ui/AdventureCenter.lua"))("WayForth",ns)
+c=ns.Modules.AdventureCenter
+ns.char={}
+function c:Collect() return rows end
+function c:Stats() return "Level 10",0.5 end
+local tracker={frame=widget(),displayStep=step,displayIndex=1,progressBar=widget()}
+c:Render(tracker)
+assert(c.frame:IsShown() and #c.widgets==#rows and c.stats.text=="Level 10")
+assert(c.widgets[3].title.text=="Collect 3/6")
+tracker.frame:SetWidth(700);c:Render(tracker)
+assert(c.content:GetWidth()==664)
+ns.char.trackerMinimized=true;c:Render(tracker)
+assert(not c.frame:IsShown())
+ns.char.trackerMinimized=false;c:Render(tracker)
+assert(c.frame:IsShown())
+c:Hide();assert(not c.frame:IsShown())
+print("AdventureCenter: frame render, resize, minimize and restore passed")
