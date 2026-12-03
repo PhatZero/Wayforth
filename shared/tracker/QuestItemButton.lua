@@ -162,6 +162,8 @@ function Item:Coordinates()
     local tracker = self.tracker
     if not tracker or not tracker.objectiveCard then return nil end
     local card = tracker.objectiveCard
+    local center=ns.Modules.AdventureCenter
+    if center and center.frame and center.frame:IsShown() and center.itemAnchor then card=center.itemAnchor end
     local right, top = card:GetRight(), card:GetTop()
     if not right or not top then return nil end
     local scale = card:GetEffectiveScale() / UIParent:GetEffectiveScale()

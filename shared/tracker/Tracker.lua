@@ -714,6 +714,8 @@ function Tracker:MakeFrame()
                 local profession=ns.Modules.ProfessionGuides
                 if profession then profession:CaptureOpenProfession() end
                 Tracker:RenderProfession()
+            elseif guide and guide.adaptive and ns.Modules.AdventureCenter and not ns.char.trackerMinimized then
+                ns.Modules.AdventureCenter:Render(Tracker)
             end
         end
         if not Tracker.objectiveDirty then return end
@@ -753,7 +755,8 @@ end
 function Tracker:RequestObjectiveRefresh(questID)
     if not self.frame or not self.frame:IsShown() or not self.displayStep
         or ns.char and ns.char.trackerMinimized then return end
-    if questID and questID ~= self.displayStep.questId and not self.displayStep.visit then
+    local g=ns.Modules.Guides:GetGuide()
+    if questID and not (g and g.adaptive) and questID ~= self.displayStep.questId and not self.displayStep.visit then
         local tracked=false
         for _,id in ipairs(self.displayStep.concurrentQuestIds or {}) do if id==questID then tracked=true;break end end
         if not tracked then return end
@@ -1307,6 +1310,19 @@ function Tracker:Layout()
             self:RenderProfession()
         else self.professionPanel:Hide() end
     end
+    local center=ns.Modules.AdventureCenter
+    local active=ns.Modules.Guides:GetGuide()
+    if center and active and active.adaptive then
+        self.objectiveCard:Hide();self.upcomingTitle:Hide();self.upcomingScroll:Hide();self.upcomingRange:Hide()
+        if self.professionNav then self.professionNav:Hide() end
+        if ns.char.trackerMinimized then self.summary:Hide();self.controls:Hide();center:Hide()
+        else self.summary:Show();self.controls:Show();center:Render(self) end
+        if self.resizeGrip then
+            if ns.char.trackerMinimized or pref("trackerLocked",false) then self.resizeGrip:Hide() else self.resizeGrip:Show() end
+        end
+        ns:Call("QuestItemButton","Position")
+        return
+    elseif center then center:Hide() end
     local cardH=self:LayoutObjectives(width,height)
     local upcomingY=151+cardH+9
     self.upcomingTitle:ClearAllPoints()
@@ -1515,6 +1531,7 @@ function Tracker:Refresh()
     local logStatus=space and space:Status()
     self.logWarning=space and space:Message(logStatus)
     if g.adaptive and ns.Modules.AdventurePlanner then
+        if ns.Modules.AdventureCenter then local _,fraction=ns.Modules.AdventureCenter:Stats();self.progressFraction=fraction end
         self.stepCount:SetText("Level "..tostring(type(UnitLevel)=="function" and UnitLevel("player") or "?").." | "..ns.Modules.AdventurePlanner:PaceText())
     end
     if self.logWarning then self.stepCount:SetText(self.logWarning) end

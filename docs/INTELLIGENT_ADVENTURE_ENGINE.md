@@ -26,3 +26,6 @@ Live route changes: active quests remain eligible outside selected zones, nearby
 
 ## 1.2b2 QA fixes
 Restores an ordered Next Guide Steps list below the live stop. Future phases are informational until live quest evidence makes them actionable. Temporarily hides the tracker and detached arrow whenever the world map opens, without changing the user's saved visibility preference; restores them on close. Automated tests cover both behaviors.
+
+## 1.2b3 compact middle-panel redesign
+Dedicated AdventureCenter replaces the old objective card and upcoming card list only for Intelligent Adventure. Retains the WayForth header, tabs, summary, bottom controls and resize grip. Stacked rows show location, travel guidance, NPC actions, grouped pickups/turn-ins, live objective counts, nearby active objectives, upcoming actions and other log quests. XP bar reflects actual level XP, not total route completion. Existing authored and profession views remain unchanged. World-map suppression remains active. Future actions are not clickable navigation targets until eligible. Full 1–60 precomputation remains separate work.

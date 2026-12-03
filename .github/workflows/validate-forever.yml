@@ -154,6 +154,8 @@ jobs:
         run: lua5.1 tests/lua/test_adventure_planner.lua
       - name: Verify world map suppresses tracker and navigation
         run: lua5.1 tests/lua/test_map_visibility.lua
+      - name: Verify compact adventure center model
+        run: lua5.1 tests/lua/test_adventure_center.lua
       - name: Run manifest and offline tests
         run: python3 -m unittest discover -s tests -v
       - name: Build installable addon ZIP

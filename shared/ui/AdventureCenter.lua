@@ -1,0 +1,297 @@
+-- Original WayForth compact adventure center. Existing tracker chrome is unchanged.
+local _,ns=...
+local Center={}
+ns:RegisterModule("AdventureCenter",Center)
+local theme=ns.Modules.Theme
+local function read(fn,...)
+    if type(fn)~="function" then return nil end
+    local ok,a,b,c,d,e,f,g,h=pcall(fn,...)
+    if ok then return a,b,c,d,e,f,g,h end
+end
+local function public(v)
+    if type(issecretvalue)=="function" then
+        local ok,secret=pcall(issecretvalue,v)
+        if not ok or secret then return nil end
+    end
+    return v
+end
+local function num(v)
+    v=public(v)
+    if type(v)=="number" and v==v and v>=0 and v<math.huge then return v end
+end
+local function str(v)
+    v=public(v)
+    if type(v)=="string" and v~="" then return v end
+end
+local function name(s)
+    return str(s.questName) or tostring(s.title or "Quest"):gsub("^Pick up:%s*",""):gsub("^Collect:%s*",""):gsub("^Work on:%s*",""):gsub("^Complete:%s*",""):gsub("^Turn in:%s*","")
+end
+function Center:Log()
+    local api=C_QuestLog or {}
+    local count=num(read(api.GetNumQuestLogEntries)) or num(read(GetNumQuestLogEntries))
+    if not count then return nil end
+    local log,seen={},{}
+    for i=1,math.min(count,500) do
+        local info=public(read(api.GetInfo,i)) or public(read(api.GetQuestLogInfo,i))
+        if type(info)~="table" then
+            local title,_,_,header,_,_,_,id=read(GetQuestLogTitle,i)
+            info={title=title,isHeader=header,questID=id}
+        end
+        local id=num(info.questID)
+        if id and id>0 and not seen[id] and not public(info.isHeader) and not public(info.isHidden) then
+            seen[id]=true
+            log[#log+1]={id=id,title=str(info.title) or "Quest "..id}
+        end
+    end
+    return log
+end
+-- The model is independently testable and never changes a quest, cursor, or pin.
+function Center:Model(args)
+    local rows,routeIDs,seen={}, {}, {}
+    local current=args.current or {}
+    local steps=args.steps or {}
+    local upcoming=args.upcoming or {}
+    local active=args.active or {}
+    local snapshot=args.snapshot or function() end
+    local function add(kind,title,detail,index,done)
+        rows[#rows+1]={kind=kind,title=title,detail=detail,index=index,done=done}
+    end
+    local function quest(s,i)
+        local id=s.questId
+        if id then routeIDs[id]=true end
+        local snap=id and snapshot(id)
+        local phase=s.action
+        local done=snap and (snap.state=="turnedIn" or phase=="accept" and snap.active or phase=="objective" and snap.ready)
+        local prefix=phase=="accept" and "Accept " or phase=="turnin" and "Turn in " or phase=="objective" and "Complete " or ""
+        add(phase or "manual",prefix..name(s),nil,i,done)
+        if snap and snap.active and phase=="objective" then
+            for _,r in ipairs(snap.rows or {}) do
+                if not r.heading then add("objective",r.display or r.text or "Objective",nil,nil,r.finished) end
+            end
+            if snap.failed then add("notice","Quest failed",snap.status) end
+        elseif phase=="manual" or not id then
+            if str(s.text) and s.text~=s.title then add("detail",s.text) end
+        end
+    end
+    local zone=args.zone or current.zone or "Adventure"
+    add("heading",zone..(args.band and "  |  "..args.band or ""))
+    if args.travel then
+        add("travel",args.travel.text or "Follow travel instructions")
+    elseif args.crossZone then
+        add("travel","Travel to "..zone,"Use the in-game map and available transport.")
+    end
+    if args.blocked then add("notice",args.blocked) end
+    if (current.action=="accept" or current.action=="turnin") and str(current.hub) then
+        add("talk","Talk to "..current.hub)
+    end
+    local first=args.index or 1
+    if current.visit then
+        while first>1 and steps[first-1].visit and steps[first-1].visit.id==current.visit.id do first=first-1 end
+        for i=first,#steps do
+            local s=steps[i]
+            if not s.visit or s.visit.id~=current.visit.id then break end
+            quest(s,i);seen[i]=true
+        end
+    else quest(current,args.index or 1);seen[args.index or 1]=true end
+    -- Add other truly active objectives at the same location if supplied by the planner.
+    for _,s in ipairs(args.parallel or {}) do
+        if s.questId and not routeIDs[s.questId] then quest(s,nil) end
+    end
+    local upcomingRows={}
+    for _,entry in ipairs(upcoming) do
+        if entry.questId then routeIDs[entry.questId]=true end
+        if not entry.index or entry.index==0 or not seen[entry.index] then
+            upcomingRows[#upcomingRows+1]=entry
+        end
+    end
+    if #upcomingRows>0 then
+        add("heading","UP NEXT")
+        for _,entry in ipairs(upcomingRows) do
+            add(entry.phase or "future",entry.label,entry.detail,entry.index and entry.index>0 and entry.index or nil)
+            if entry.phase=="objective" and entry.questId then
+                local snap=snapshot(entry.questId)
+                if snap and snap.active and not snap.ready then
+                    for _,r in ipairs(snap.rows or {}) do
+                        if not r.heading then add("objective",r.display or r.text or "Objective",nil,nil,r.finished) end
+                    end
+                end
+            end
+        end
+    end
+    local other={}
+    for _,q in ipairs(active) do if not routeIDs[q.id] then other[#other+1]=q end end
+    if #other>0 then
+        add("heading","IN YOUR QUEST LOG ("..#other..")")
+        for _,q in ipairs(other) do
+            add("other",q.title,"Not on displayed route")
+        end
+    end
+    if args.logUnknown then add("detail","Quest log details unavailable.") end
+    return rows
+end
+
+function Center:Collect(tracker)
+    local guides=ns.Modules.Guides
+    local planner=ns.Modules.AdventurePlanner
+    local g=guides:GetGuide()
+    local s,index=tracker.displayStep,tracker.displayIndex
+    if not s then s,index=guides:CurrentStep() end
+    if not s then return {} end
+    local steps=guides:GetSteps()
+    local source=s.adventureSourceGuide and guides:GetGuide(s.adventureSourceGuide)
+    local low,high=source and source.levelMin,source and source.levelMax
+    local band=low and high and ("Levels "..low.."-"..high) or nil
+    local map=read(C_Map and C_Map.GetBestMapForUnit,"player")
+    local travel=ns.Modules.Travel
+    local progress=ns.Modules.QuestProgress
+    local cache={}
+    local function snapshot(id)
+        if cache[id]==nil then cache[id]=progress and progress:Get(id) or false end
+        return cache[id]
+    end
+    local log=self:Log()
+    local routes=ns.Modules.SmartRoutes
+    local blocked=routes and routes.BlockedReason and routes:BlockedReason(s,steps)
+    return self:Model({current=s,index=index,steps=steps,zone=s.zone or source and source.zone or g.zone,band=band,
+        travel=travel and travel:Current(s),crossZone=type(map)=="number" and type(s.mapId)=="number" and map~=s.mapId,
+        blocked=blocked,upcoming=planner and planner:Upcoming() or {},active=log or {},logUnknown=log==nil,
+        snapshot=snapshot,parallel=planner and planner:ParallelObjectives(s) or {}})
+end
+
+local function line(parent,text,size,color)
+    local l=theme:Text(parent,text,size,color)
+    l:SetWordWrap(true)
+    return l
+end
+function Center:Make(tracker)
+    if self.frame then return end
+    local frame=CreateFrame("Frame",nil,tracker.frame)
+    frame:SetPoint("TOPLEFT",tracker.frame,"TOPLEFT",9,-149)
+    frame:SetPoint("BOTTOMRIGHT",tracker.frame,"BOTTOMRIGHT",-9,54)
+    theme:Panel(frame,theme.panel)
+    self.frame=frame
+    local bar=CreateFrame("Frame",nil,frame)
+    bar:SetPoint("TOPLEFT",frame,"TOPLEFT",6,-5)
+    bar:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-6,-5)
+    bar:SetHeight(29)
+    self.itemAnchor=bar
+    local caption=line(bar,"ADVENTURE ROUTE",11,theme.teal)
+    caption:SetPoint("LEFT",bar,"LEFT",3,0)
+    self.pin=theme:Button(bar,75,24,"MAP PIN",function()
+        local guides=ns.Modules.Guides
+        local nav=ns.Modules.Navigator
+        local ok,message=guides:PinCurrent(nav.overrideIndex)
+        if message then ns:Print(message) end
+        if ok then nav:ShowMapPin() end
+    end,"quiet")
+    self.pin:SetPoint("RIGHT",bar,"RIGHT",-3,0)
+    local footer=CreateFrame("Frame",nil,frame)
+    footer:SetPoint("BOTTOMLEFT",frame,"BOTTOMLEFT",8,6)
+    footer:SetPoint("BOTTOMRIGHT",frame,"BOTTOMRIGHT",-8,6)
+    footer:SetHeight(34)
+    self.stats=line(footer,"",10,theme.muted)
+    self.stats:SetPoint("TOPLEFT",footer,"TOPLEFT",0,0)
+    self.stats:SetPoint("TOPRIGHT",footer,"TOPRIGHT",0,0)
+    local bg=footer:CreateTexture(nil,"BACKGROUND")
+    bg:SetPoint("BOTTOMLEFT",footer,"BOTTOMLEFT",0,3)
+    bg:SetPoint("BOTTOMRIGHT",footer,"BOTTOMRIGHT",0,3)
+    bg:SetHeight(5);bg:SetColorTexture(.18,.26,.31,1)
+    local fill=footer:CreateTexture(nil,"ARTWORK")
+    fill:SetPoint("LEFT",bg,"LEFT",0,0);fill:SetHeight(5)
+    fill:SetColorTexture(unpack(theme.gold))
+    self.fill=fill
+    local scroll=CreateFrame("ScrollFrame",nil,frame)
+    scroll:SetPoint("TOPLEFT",bar,"BOTTOMLEFT",0,-3)
+    scroll:SetPoint("BOTTOMRIGHT",footer,"TOPRIGHT",0,5)
+    scroll:EnableMouse(true);scroll:EnableMouseWheel(true)
+    local content=CreateFrame("Frame",nil,scroll)
+    content:SetSize(1,1);scroll:SetScrollChild(content)
+    self.scroll,self.content=scroll,content
+    self.widgets={}
+    local function wheel(_,delta)
+        scroll:SetVerticalScroll(math.max(0,math.min(self.maxScroll or 0,scroll:GetVerticalScroll()-delta*44)))
+    end
+    scroll:SetScript("OnMouseWheel",wheel)
+    self.wheel=wheel
+    frame:Hide()
+end
+local colors={heading="teal",accept="gold",turnin="gold",objective="ivory",travel="teal",talk="teal",other="muted",future="muted",notice="gold",detail="muted"}
+local marks={accept="[ ]",turnin="[ ]",objective="[ ]",travel=">",talk=">",other="*",future=">",manual=">"}
+function Center:Widget(i,tracker)
+    if self.widgets[i] then return self.widgets[i] end
+    local button=CreateFrame("Button",nil,self.content)
+    local bg=button:CreateTexture(nil,"BACKGROUND");bg:SetAllPoints(button)
+    button.bg=bg
+    button.mark=line(button,"",11,theme.gold);button.mark:SetPoint("TOPLEFT",button,"TOPLEFT",6,-5)
+    button.title=line(button,"",12,theme.ivory);button.title:SetPoint("TOPLEFT",button,"TOPLEFT",30,-5)
+    button.detail=line(button,"",10,theme.muted);button.detail:SetPoint("TOPLEFT",button.title,"BOTTOMLEFT",0,-2)
+    button:EnableMouseWheel(true);button:SetScript("OnMouseWheel",self.wheel)
+    button:SetScript("OnClick",function(b)
+        local row=b.row
+        if row and row.index and row.index>0 then
+            ns:Call("Navigator","SetOverride",row.index,false)
+            tracker:Refresh()
+        end
+    end)
+    button:SetScript("OnEnter",function(b)
+        if GameTooltip and b.row then
+            GameTooltip:SetOwner(b,"ANCHOR_RIGHT");GameTooltip:SetText(b.row.title)
+            if b.row.detail then GameTooltip:AddLine(b.row.detail,1,1,1,true) end
+            GameTooltip:Show()
+        end
+    end)
+    button:SetScript("OnLeave",function(b) if GameTooltip and GameTooltip:IsOwned(b) then GameTooltip:Hide() end end)
+    self.widgets[i]=button
+    return button
+end
+function Center:Stats()
+    local p=ns.Modules.AdventurePlanner
+    local level=num(read(UnitLevel,"player"))
+    local xp,maxXP=num(read(UnitXP,"player")),num(read(UnitXPMax,"player"))
+    local fraction=xp and maxXP and maxXP>0 and math.min(1,xp/maxXP) or 0
+    local stats="Level "..tostring(level or "?").."  |  "..(maxXP and maxXP>0 and math.floor(fraction*100).."%" or "XP unavailable").." XP"
+    if p then stats=stats.."  |  "..p:PaceText() end
+    return stats,fraction
+end
+function Center:Render(tracker)
+    self:Make(tracker)
+    if ns.char.trackerMinimized then self.frame:Hide();return end
+    self.frame:Show()
+    local rows=self:Collect(tracker)
+    local w=math.max(200,tracker.frame:GetWidth()-36)
+    self.content:SetWidth(w)
+    local signature=tostring(tracker.displayStep and tracker.displayStep.id)..":"..tostring(tracker.displayIndex)
+    if signature~=self.signature then self.scroll:SetVerticalScroll(0);self.signature=signature end
+    local y=0
+    for i,row in ipairs(rows) do
+        local b=self:Widget(i,tracker);b.row=row
+        local heading=row.kind=="heading"
+        local selected=row.index and row.index==tracker.displayIndex
+        b:ClearAllPoints();b:SetPoint("TOPLEFT",self.content,"TOPLEFT",0,-y)
+        b:SetWidth(w)
+        b.mark:SetText(heading and "" or row.done and "[x]" or marks[row.kind] or "")
+        b.mark:SetTextColor(unpack(row.done and theme.green or theme.gold))
+        b.title:SetWidth(w-42)
+        b.title:SetText(row.title or "")
+        b.title:SetTextColor(unpack(row.done and theme.green or theme[colors[row.kind] or "ivory"]))
+        b.detail:SetWidth(w-42);b.detail:SetText(row.detail or "")
+        if row.detail and row.detail~="" then b.detail:Show() else b.detail:Hide() end
+        local h=math.max(heading and 25 or 24,(b.title:GetStringHeight() or 13)+11)
+        if row.detail and row.detail~="" then h=h+(b.detail:GetStringHeight() or 10)+3 end
+        b:SetHeight(h)
+        if selected then b.bg:SetColorTexture(.12,.22,.29,1)
+        elseif heading then b.bg:SetColorTexture(.06,.10,.15,1)
+        else b.bg:SetColorTexture(.06,.10,.15,i%2==0 and .55 or .15) end
+        b:Show();y=y+h+1
+    end
+    for i=#rows+1,#self.widgets do self.widgets[i]:Hide() end
+    self.content:SetHeight(math.max(1,y))
+    self.maxScroll=math.max(0,y-self.scroll:GetHeight())
+    self.scroll:SetVerticalScroll(math.min(self.maxScroll,self.scroll:GetVerticalScroll()))
+    local stats,fraction=self:Stats()
+    self.stats:SetText(stats)
+    self.fill:SetWidth(math.max(1,(tracker.frame:GetWidth()-38)*fraction))
+end
+function Center:Hide()
+    if self.frame then self.frame:Hide() end
+end

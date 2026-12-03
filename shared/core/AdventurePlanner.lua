@@ -262,10 +262,27 @@ function Planner:BuildUpcoming(plan, currentRows)
         end
     end
     self.upcoming=entries
+    self.routePlan=plan
     return entries
 end
 function Planner:Upcoming()
     return self.upcoming or {}
+end
+function Planner:ParallelObjectives(current)
+    local result={}
+    if not current or current.action~="objective" or not point(current) then return result end
+    local routes=ns.Modules.SmartRoutes
+    for _,stop in ipairs(self.routePlan and self.routePlan.stops or {}) do
+        for _,r in ipairs(stop.rows or {}) do
+            local s=r.step
+            if r.phase=="objective" and r.questId~=current.questId and point(s) and s.mapId==current.mapId
+                and (s.x-current.x)^2+(s.y-current.y)^2<=4 then
+                local st=routes:QuestState(r.questId)
+                if st.active and not st.ready and not st.turnedIn then result[#result+1]=s end
+            end
+        end
+    end
+    return result
 end
 function Planner:Install(rows)
     local cfg=self:Settings()
