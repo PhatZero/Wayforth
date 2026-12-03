@@ -338,6 +338,8 @@ function Planner:Update(force)
         local db=ns.Modules.Database
         if not force and db and (db:Get("guidePaused")==true or db:Get("autoAdvance")==false) then return false end
         self.dirty=false
+        local guides=ns.Modules.Guides
+        if guides and guides.RefreshCompletionHistory then guides:RefreshCompletionHistory() end
         local cfg=self:Settings()
         local routes=ns.Modules.SmartRoutes
         local space=ns.Modules.QuestLogSpace

@@ -95,4 +95,29 @@ changed, report = guides:Sync(nil, true)
 assert(changed == false and state.current == 1, "no API cannot invent quest completion")
 assert(report:find("unavailable"), "no API condition is reported")
 
+-- Completion history from the game, even if no WayForth event was recorded
+-- and individual flags do not report historical turn-ins.
+ns.char.turnedInQuests=nil
+ns.state.lastTurnedInQuestID=nil
+C_QuestLog={
+    GetAllCompletedQuestIDs=function() return {10,20} end,
+    IsQuestFlaggedCompleted=function() return false end,
+    IsOnQuest=function() return false end,
+}
+guides:Reset()
+state=guides:GetProgress()
+assert(guides:Sync()==true and state.current==3)
+assert(state.completed["first-turnin"] and state.completed["later-turnin"])
+assert(guides:Sync(nil,true)==true and state.current==7)
+assert(not state.completed.finish)
+-- A completed final quest must stop providing a destination.
+local last=ns.starterGuides[1].steps[7]
+last.action,last.questId="turnin",20
+guides:Sync()
+assert(guides:IsRouteEnd(), "historical final quest is no longer actionable")
+C_QuestLog.IsOnQuest=function(id) return id==20 end
+guides:Sync()
+assert(not guides:IsRouteEnd(), "a new repeatable run is not already complete")
+assert(not state.completed.finish)
+last.action,last.questId="manual",nil
 print("WayForth quest sync regression tests passed")

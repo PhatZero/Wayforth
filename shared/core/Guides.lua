@@ -330,9 +330,43 @@ local function queryBoolean(func, questID)
     return ok and value == true
 end
 
+-- Refresh the current character's game history; never store it account-wide.
+-- This includes quests turned in before WayForth was installed.
+function Guides:RefreshCompletionHistory()
+    local history = {}
+    local modern = C_QuestLog and C_QuestLog.GetAllCompletedQuestIDs
+    if type(modern) == "function" then
+        local ok, ids = pcall(modern)
+        if ok and type(ids) == "table" then
+            pcall(function()
+                for _, id in pairs(ids) do
+                    if type(id) == "number" and id > 0 and id == math.floor(id) then history[id] = true end
+                end
+            end)
+        end
+    end
+    if type(GetQuestsCompleted) == "function" then
+        local legacy = {}
+        local ok, ids = pcall(GetQuestsCompleted, legacy)
+        if ok then
+            pcall(function()
+                for id, done in pairs(type(ids) == "table" and ids or legacy) do
+                    if type(id) == "number" and id > 0 and done == true then history[id] = true end
+                end
+            end)
+        end
+    end
+    self.completionHistory = history
+end
+
+function Guides:HistoricalQuestCompleted(questID)
+    return (self.completionHistory and self.completionHistory[questID] == true)
+        or queryBoolean(C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted, questID)
+        or queryBoolean(IsQuestFlaggedCompleted, questID)
+end
+
 local function questCompleted(questID, saved)
-    if queryBoolean(C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted, questID)
-        or queryBoolean(IsQuestFlaggedCompleted, questID) then return true end
+    if Guides:HistoricalQuestCompleted(questID) then return true end
     if saved and saved.rebuiltFromGame then
         -- A rebuilt guide must not re-import pre-rebuild addon-only turn-in
         -- history during normal Sync. New, observed turn-ins are recorded below.
@@ -364,10 +398,12 @@ end
 
 local function hasQuestAPIs()
     return type(C_QuestLog) == "table"
-        and (type(C_QuestLog.IsQuestFlaggedCompleted) == "function"
+        and (type(C_QuestLog.GetAllCompletedQuestIDs) == "function"
+            or type(C_QuestLog.IsQuestFlaggedCompleted) == "function"
             or type(C_QuestLog.IsOnQuest) == "function"
             or type(C_QuestLog.GetLogIndexForQuestID) == "function")
         or type(IsQuestFlaggedCompleted) == "function"
+        or type(GetQuestsCompleted) == "function"
         or type(GetQuestLogIndexByID) == "function"
 end
 
@@ -406,10 +442,14 @@ end
 
 local function readQuestStatus(questID, cache, saved)
     if cache[questID] then return cache[questID] end
+    local active = questActive(questID)
+    local historical = questCompleted(questID, saved)
+    local justTurnedIn = ns.state and ns.state.lastTurnedInQuestID == questID
     local status = {
-        turnedIn = questCompleted(questID, saved),
-        active = questActive(questID),
+        turnedIn = historical and (not active or justTurnedIn),
+        active = active,
         ready = questReady(questID),
+        activeRepeat = active and historical and not justTurnedIn,
     }
     cache[questID] = status
     return status
@@ -518,6 +558,7 @@ function Guides:VisitSnapshot(index, id)
 end
 
 function Guides:Sync(id, catchUp)
+    self:RefreshCompletionHistory()
     local selected=self:GetGuide(id)
     if selected and selected.adaptive and ns.Modules.AdventurePlanner then
         if not ns.Modules.AdventurePlanner:IsActive() then return false end
@@ -556,6 +597,9 @@ function Guides:Sync(id, catchUp)
                 -- Only use actual quest evidence as a catch-up anchor.
                 -- Manual steps with no quest ID never get marked complete.
                 if not anchor or index > anchor then anchor = index end
+            elseif status.activeRepeat and (step.action == "objective" or step.action == "turnin") then
+                -- A previous run's saved completion cannot complete the new run.
+                saved.completed[key] = nil
             end
         end
     end
@@ -571,6 +615,7 @@ function Guides:Sync(id, catchUp)
     if catchUp and anchor and anchor > saved.current then
         self:SetCurrent(anchor, id)
     end
+    local function advanceCompleted()
     while (catchUp or automatic) and saved.current < #steps do
         local step = steps[saved.current]
         if not saved.completed[stepKey(step, saved.current)] then break end
@@ -582,6 +627,8 @@ function Guides:Sync(id, catchUp)
             and not satisfied(step, readQuestStatus(step.questId, cache, saved)) then break end
         self:SetCurrent(saved.current + 1, id)
     end
+    end
+    advanceCompleted()
     local recoveryReason
     if simple then
         -- Only the guide reader owns automatic cursor progression. Hub sweeps,
@@ -631,6 +678,9 @@ function Guides:Sync(id, catchUp)
             recoveryReason = saved.recoveryReason
         end
     end
+    -- Recovery may select another already-completed step. Revalidate before
+    -- exposing it as the new navigation target.
+    advanceCompleted()
     local moved = saved.current ~= previous
     local changed = newCompletions > 0 or moved
     local report
@@ -697,6 +747,7 @@ end
 -- completion flags or addon-cached turn-ins. A failed API query aborts the entire
 -- rebuild before any SavedVariables are modified.
 local function liveFlagged(id)
+    if Guides.completionHistory and Guides.completionHistory[id] then return true end
     local methods = {}
     if C_QuestLog and type(C_QuestLog.IsQuestFlaggedCompleted) == "function" then
         methods[#methods+1] = C_QuestLog.IsQuestFlaggedCompleted
@@ -798,6 +849,7 @@ function Guides:RebuildProgress(id)
     if not saved or #steps == 0 then
         return false, "This guide has no steps. Nothing was changed."
     end
+    self:RefreshCompletionHistory()
     local statuses, unique, matched = {}, 0, 0
     for _, step in ipairs(steps) do
         local id = step.questId
@@ -919,6 +971,23 @@ function Guides:CurrentStep(id)
     return saved and steps[saved.current], saved and saved.current, #steps
 end
 
+-- Keep the final cursor for saved progress and Prev, but do not present a
+-- verified final step as unfinished work. An earlier unfinished override
+-- remains selectable. Do not silently switch chapters.
+function Guides:IsRouteEnd(id)
+    local guide = self:GetGuide(id)
+    if not guide or guide.adaptive or guide.isProfession then return false end
+    local saved, steps = self:GetProgress(id), self:GetSteps(id)
+    if not saved or #steps == 0 or saved.current ~= #steps then return false end
+    local step = steps[saved.current]
+    if not saved.completed[stepKey(step, saved.current)] then return false end
+    if step.action == "accept" or step.action == "objective" or step.action == "turnin" then
+        return step.questId and satisfied(step, readQuestStatus(step.questId, {}, saved)) or false
+    end
+    local checkpoint = self:Checkpoint(step)
+    return not checkpoint or checkpoint.finished == true or checkpoint.manual == true
+end
+
 -- Place a real Blizzard user waypoint for the displayed step, including
 -- selected side steps. This intentionally does not advance quest progression.
 function Guides:PinCurrent(index)
@@ -933,6 +1002,10 @@ function Guides:PinCurrent(index)
     local steps=self:GetSteps()
     local current=self:CurrentStep()
     local focus=index or navigator.overrideIndex
+    if not focus and self:IsRouteEnd() then return false, "No unfinished current step to pin." end
+    if focus and steps[focus] and saved and saved.completed[stepKey(steps[focus],focus)] then
+        return false, "That step is already complete."
+    end
     local step=focus and steps[focus] or current
     if not step then return false, "No guide objective selected." end
     local ok, status=navigator:SetMapPin(step)
