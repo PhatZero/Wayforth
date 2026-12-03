@@ -70,7 +70,7 @@ end
 -- Current actionable frontier, not speculative future actions. Pickups remain
 -- candidates until confirmed by the client. Missing location != zero distance.
 function Planner:Plan(index, context)
-    local result={stops={}, candidates=0, indexed=index.count}
+    local result={stops={}, candidates=0, indexed=index.count, questIndex=index.quests}
     local level=number(context.level)
     if not level or level>=60 or level<1 then return result end
     local statusCache={}
@@ -210,6 +210,63 @@ function Planner:Register()
     local guides=ns.Modules.Guides
     if guides and guides.RegisterAdaptive then guides:RegisterAdaptive(guide) end
 end
+-- Show the rolling itinerary beneath the current live stop. Future phases
+-- are display-only; they never enter the actionable guide or navigation queue.
+function Planner:BuildUpcoming(plan, currentRows)
+    local entries,seen,quests={}, {}, {}
+    local function add(row, phase, future)
+        if #entries>=24 then return end
+        local key=tostring(row.questId)..":"..phase
+        if seen[key] then return end
+        seen[key]=true
+        local s=row.step or {}
+        local title=s.questName or tostring(s.title or row.questId):gsub("^Pick up:%s*",""):gsub("^Work on:%s*",""):gsub("^Complete:%s*",""):gsub("^Turn in:%s*","")
+        local prefix=phase=="accept" and "Accept " or phase=="objective" and "Work on " or "Turn in "
+        entries[#entries+1]={index=0,order=#entries+1,label=prefix..title,
+            detail=(future and "After previous quest action | " or "")..tostring(s.zone or row.zone or "")..(s.hub and " | "..s.hub or ""),
+            questId=row.questId,phase=phase}
+    end
+    local function remember(row)
+        if not quests[row.questId] then quests[row.questId]=row end
+    end
+    local function follow(row,phase)
+        local q=plan.questIndex and plan.questIndex[row.questId]
+        local list=q and q.phases[phase] or {}
+        local best
+        for _,candidate in ipairs(list) do
+            if not best then best=candidate end
+            if candidate.guideId==row.guideId then best=candidate;break end
+        end
+        if best then add({questId=row.questId,step=best.step,zone=best.zone},phase,true)
+        elseif phase=="objective" and row.phase=="accept" then
+            -- Some catalog quests omit a work phase. Show the conditional
+            -- log check, never assume an objective coordinate or completion.
+            add({questId=row.questId,step={questName=row.step.questName or row.step.title,zone=row.zone}},phase,true)
+        end
+    end
+    for _,r in ipairs(currentRows or {}) do
+        seen[tostring(r.questId)..":"..r.phase]=true
+        remember(r)
+    end
+    -- Finish the currently displayed NPC pickup round before field work.
+    for _,r in ipairs(currentRows or {}) do if r.phase=="accept" then follow(r,"objective") end end
+    for _,r in ipairs(currentRows or {}) do if r.phase=="accept" or r.phase=="objective" then follow(r,"turnin") end end
+    for _,stop in ipairs(plan.stops or {}) do
+        for _,r in ipairs(stop.rows or {}) do
+            add(r,r.phase,false)
+            if not quests[r.questId] then
+                remember(r)
+                if r.phase=="accept" then follow(r,"objective") end
+                if r.phase=="accept" or r.phase=="objective" then follow(r,"turnin") end
+            end
+        end
+    end
+    self.upcoming=entries
+    return entries
+end
+function Planner:Upcoming()
+    return self.upcoming or {}
+end
 function Planner:Install(rows)
     local cfg=self:Settings()
     local nextSteps={}
@@ -280,12 +337,18 @@ function Planner:Update(force)
                 end
             end
             if #remaining==#guide.steps then return false end
-            if #remaining>0 then return self:Install(remaining) end
+            if #remaining>0 then
+                local plan=self:LivePlan(cfg.zones)
+                if plan then self:BuildUpcoming(plan,remaining) end
+                return self:Install(remaining)
+            end
         end
         local plan,err=self:LivePlan(cfg.zones)
         if not plan then error(err or "No route available") end
-        -- One actionable stop at a time, never a fake future quest completion.
-        return self:Install(plan.stops[1] and plan.stops[1].rows or {})
+        -- Keep a single actionable stop plus the ordered upcoming itinerary.
+        local rows=plan.stops[1] and plan.stops[1].rows or {}
+        self:BuildUpcoming(plan,rows)
+        return self:Install(rows)
     end)
     self.updating=false
     if not ok then

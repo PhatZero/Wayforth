@@ -23,3 +23,6 @@ Do not merge or publish until remaining route features, automated tests and owne
 
 ## 1.2b1 QA candidate
 Live route changes: active quests remain eligible outside selected zones, nearby pickups are preferred when feasible, same-NPC stops expose existing visit UI, missing objective phases use live quest-log instructions without fabricated pins, local XP/hour and next-level estimates are measured after one minute, exact observed NPC gossip can warn about an unavailable quest, and automatic side quest cleanup is suppressed while the adaptive guide is active. Remaining limitations: no precomputed end-to-end XP simulation, verified transport network, full dungeon catalog, or community synchronization. In-game QA is required. No public release.
+
+## 1.2b2 QA fixes
+Restores an ordered Next Guide Steps list below the live stop. Future phases are informational until live quest evidence makes them actionable. Temporarily hides the tracker and detached arrow whenever the world map opens, without changing the user's saved visibility preference; restores them on close. Automated tests cover both behaviors.

@@ -88,3 +88,13 @@ xp=40;now=120;p:SampleXP()
 local pace=p:Pace()
 assert(pace and pace.xpHour==900 and pace.minutes==4)
 print("AdventurePlanner: selected zones, live active quests, and measured pace passed")
+
+-- Current hub tasks remain actionable; subsequent phases are separate display rows.
+local fixture={questIndex=index.quests,stops={{rows={{questId=1,phase="accept",step=steps.a[1],guideId="a",zone="Westfall"}}},
+    {rows={{questId=5,phase="objective",step=steps.a[6],guideId="a",zone="Westfall"}}}}}
+local upcoming=p:BuildUpcoming(fixture,fixture.stops[1].rows)
+assert(#upcoming>=3 and upcoming[1].questId==1 and upcoming[1].phase=="objective")
+assert(upcoming[2].questId==1 and upcoming[2].phase=="turnin")
+for _,row in ipairs(upcoming) do assert(row.index==0 and row.action==nil) end
+assert(runtimeGuide.steps[1].questId==5,"upcoming must not change current guide")
+print("AdventurePlanner: upcoming itinerary preserves safe live navigation")

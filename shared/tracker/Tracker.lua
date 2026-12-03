@@ -410,7 +410,7 @@ function Tracker:MakeFrame()
         local button=theme:Button(self.upcomingContent,350,46,"",function()
             if Tracker.upcomingActions and Tracker.upcomingActions[idx] then
                 Tracker.upcomingActions[idx]()
-            elseif Tracker.upcomingIndices and Tracker.upcomingIndices[idx] then
+            elseif Tracker.upcomingIndices and (Tracker.upcomingIndices[idx] or 0)>0 then
                 navigate(Tracker.upcomingIndices[idx],false)
             end
         end,"quiet")
@@ -1350,7 +1350,7 @@ function Tracker:Layout()
             if button.detail.SetMaxLines then button.detail:SetMaxLines(2) end
             button.detail:SetText(entry.detail or "")
             button.detail:SetTextColor(unpack(theme.ivory))
-            button.number:SetText(entry.index>0 and tostring(entry.index) or "")
+            button.number:SetText(entry.order and tostring(entry.order) or (entry.index>0 and tostring(entry.index) or ""))
             button:SetWidth(width-30)
             button:ClearAllPoints()
             button:SetPoint("TOPLEFT",self.upcomingContent,"TOPLEFT",0,-(i-1)*rowHeight)
@@ -1635,6 +1635,11 @@ function Tracker:Refresh()
             end
         end
     end
+    if g.adaptive and ns.Modules.AdventurePlanner then
+        for _,entry in ipairs(ns.Modules.AdventurePlanner:Upcoming()) do
+            entries[#entries+1]=entry
+        end
+    end
     local zones=ns.Modules.NextZone
     local options=not simpleReader and zones and zones:Options() or {}
     if simpleReader and zones and zones.ChapterOption then
@@ -1657,7 +1662,7 @@ function Tracker:Refresh()
         self.upcomingOffset=0
     end
     self.upcomingEntries=entries
-    if simpleReader then
+    if simpleReader or g.adaptive then
         self.upcomingTitle:SetText("NEXT GUIDE STEPS")
     elseif #options>0 then
         self.upcomingTitle:SetText("SUGGESTED NEXT ZONES")
@@ -1741,6 +1746,8 @@ end
 function Tracker:Show()
     self:MakeFrame()
     if ns.char then ns.char.trackerVisible=true end
+    local map=ns.Modules.MapVisibility
+    if map and map:IsOpen() then map:RequestTracker();return end
     self.frame:Show()
     if ns.char and ns.char.trackerMinimized then
         self.frame:SetHeight(50)
@@ -1750,6 +1757,8 @@ function Tracker:Show()
 end
 function Tracker:Hide()
     if ns.char then ns.char.trackerVisible=false end
+    local map=ns.Modules.MapVisibility
+    if map then map:CancelTracker() end
     if self.frame then self.frame:Hide() end
     ns:Call("QuestItemButton","Refresh",self)
     ns:Call("Navigator","Hide")

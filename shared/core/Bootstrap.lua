@@ -41,6 +41,7 @@ local function dispatch(event, ...)
         ns:Call("NextZone", "OnZoneChanged") -- Login starts a fresh settling window.
         invoke("UI", "Initialize")
         invoke("Tracker", "Initialize")
+        ns:Call("MapVisibility","Tick")
         invoke("Minimap", "Initialize")
         invoke("QuestInteractions", "Initialize")
         ns:Call("QuestLogSpace", "Notify")
@@ -159,7 +160,7 @@ end
 
 -- Coalesce noisy log/watch bursts without delaying accepted/removed/turned-in events.
 local pendingQuestUpdate, elapsedQuestUpdate=false,0
-local elapsedZoneCheck=0
+local elapsedZoneCheck,elapsedMapCheck=0,0
 local function safelyDispatch(event, ...)
     local ok, err = pcall(dispatch, event, ...)
     if not ok then diagnostics:Error("Event " .. event, err) end
@@ -175,6 +176,11 @@ frame:SetScript("OnEvent", function(_, event, ...)
     safelyDispatch(event, ...)
 end)
 frame:SetScript("OnUpdate", function(_, elapsed)
+    elapsedMapCheck=elapsedMapCheck+elapsed
+    if elapsedMapCheck>=0.1 then
+        elapsedMapCheck=0
+        if ns.state.loggedIn and ns.Modules.MapVisibility then ns:Call("MapVisibility","Tick") end
+    end
     -- One inexpensive state check per second lets a landed player see a
     -- suggestion after 30 seconds without requiring a new quest event.
     elapsedZoneCheck=elapsedZoneCheck+elapsed
