@@ -490,6 +490,14 @@ function Profession:GatherPlan(id)
         end
         local all=routes:Plan(id,saved.startSkill,target,options)
         local remaining=routes:Plan(id,skill,target,options)
+        -- A manually or live-verified skill gain may cross a source gap.
+        -- Restart the verified suffix at the actual current skill, never at
+        -- an invented completed step or stale pre-gap baseline.
+        if not all.complete and remaining.complete then
+            saved={startSkill=skill,target=target,baseline={}}
+            ns.char.professionRouteProgress[id]=saved
+            all=remaining
+        end
         plan.yellowCrafts=remaining.yellowCrafts or 0
         plan.yellowBuffer=remaining.yellowBuffer or 0
         if all.complete and remaining.complete then
@@ -564,6 +572,13 @@ function Profession:GatherPlan(id)
         plan.requiresScan=true
         plan.instructions=(plan.coverageGap and ("Offline data gap at skill "..plan.coverageGap..". ") or "")
             ..(message or "Open the profession window to verify a current orange recipe.")
+        if id=="engineering" and skill>=52 and skill<55 then
+            plan.instructions=plan.instructions.." Check Copper Tube or Rough Copper Bomb at an Engineering trainer; use only a live orange or yellow recipe."
+        elseif id=="first-aid" and skill>=45 and skill<50 then
+            plan.instructions=plan.instructions.." Check Heavy Linen Bandage at a First Aid trainer; use only its live verified color."
+        elseif id=="first-aid" and skill>=75 and skill<80 then
+            plan.instructions=plan.instructions.." Train Journeyman First Aid. Heavy Linen Bandage can be green here; the orange/yellow-only policy does not recommend green crafts. Resume at skill 80."
+        end
         return plan
     end
     local candidates=recipeSnapshots[id]

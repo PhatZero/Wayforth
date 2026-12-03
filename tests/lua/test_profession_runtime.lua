@@ -101,6 +101,15 @@ assert(yellow.partial and yellow.crafts[1].color=="yellow")
 assert(yellow.crafts[1].required==2 and yellow.crafts[1].bufferExtra==1)
 assert(yellow.materials[1].required==2)
 assert(yellow.yellowPadding==0.10)
+-- Crossing an earlier gap must restore the complete verified suffix even
+-- when the trade window is closed. No old craft totals are invented.
+GetProfessionInfo=function() return "Tailoring","icon",50,75,0,0,197 end
+GetTradeSkillLine=function() return "Other" end
+local recovered=guides:GatherPlan("tailoring")
+assert(recovered.offline and recovered.verified and #recovered.crafts==1)
+assert(recovered.crafts[1].spellId==9003 and recovered.crafts[1].required==250 and recovered.crafts[1].completed==0)
+assert(ns.char.professionRouteProgress.tailoring.startSkill==50)
+GetProfessionInfo=function() return "Tailoring","icon",1,75,0,0,197 end
 ns.professionGatheringCatalog={fishing={
     {client="forever",skillFrom=1,skillUntil=301,zone="Durotar",verified=true,
         mapId=1411,instructions="Observed catch."},
