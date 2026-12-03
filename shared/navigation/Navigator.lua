@@ -371,6 +371,11 @@ function Navigator:Refresh()
             step = alternate
         end
     end
+    if not self.overrideIndex and guides.IsRouteEnd and guides:IsRouteEnd() then
+        self.target,self.currentStep,self.currentDestination,self.lastAngle=nil,nil,nil,nil
+        self:UpdateDirection()
+        return
+    end
     -- Do not secretly redirect the arrow to another grouped step. The
     -- tracker must always describe the active navigation target. Players can
     -- explicitly select a suggested nearby step without altering quest flags.

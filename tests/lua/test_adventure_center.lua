@@ -115,3 +115,17 @@ assert(collapsed)
 local title,count=c:DisplayTitle({kind="objective",title="Collect scraps (2/8)"})
 assert(title=="Collect scraps" and count=="2/8")
 print("AdventureCenter: native artwork, counters, and collapsed quest log passed")
+
+-- Route-end model must not emit a stale NPC visit or turn-in row.
+local ended = ns.Modules.AdventureCenter:Model({
+    current={action="turnin",questId=42,hub="Madame Eva",title="Turn in Supplies from Darkshire"},
+    index=1,routeEnded=true,zone="Duskwood",
+    upcoming={{index=0,label="NEXT CHAPTER | Wetlands",action=function() end}},
+})
+local hasEnd,hasChapter=false,false
+for _,row in ipairs(ended) do
+    assert(row.kind~="talk" and row.kind~="turnin" and row.kind~="travel")
+    if row.title=="End of route" then hasEnd=true end
+    if row.title=="NEXT CHAPTER | Wetlands" then hasChapter=true end
+end
+assert(hasEnd and hasChapter, "end of route keeps chapter action without completed quest")

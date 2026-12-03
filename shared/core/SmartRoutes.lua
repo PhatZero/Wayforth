@@ -17,6 +17,8 @@ local function playerFaction()
 end
 local function flag(id)
     if type(id) ~= "number" then return false end
+    local guides = ns.Modules.Guides
+    if guides and guides.HistoricalQuestCompleted and guides:HistoricalQuestCompleted(id) then return true end
     if ns.char and type(ns.char.turnedInQuests) == "table" and ns.char.turnedInQuests[id] then return true end
     local a = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted
     if type(a) == "function" then
@@ -56,7 +58,9 @@ local function key(step, index)
     return step.id or index
 end
 function Routes:QuestState(id)
-    return {active=active(id),ready=ready(id),turnedIn=flag(id)}
+    local onQuest=active(id)
+    local justTurnedIn=ns.state and ns.state.lastTurnedInQuestID==id
+    return {active=onQuest,ready=ready(id),turnedIn=flag(id) and (not onQuest or justTurnedIn)}
 end
 -- Return mandatory prerequisites plus one unmet alternative for recovery.
 -- Completing ANY alternative satisfies the OR group; never demand all of them.
