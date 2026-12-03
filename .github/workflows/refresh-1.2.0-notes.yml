@@ -1,0 +1,31 @@
+name: Refresh 1.2.0 published release notes
+on:
+  push:
+    branches: [main]
+    paths: ['docs/releases/forever-1.2.0-public.md']
+permissions:
+  contents: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update existing GitHub release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view forever-1.2.0 --json isPrerelease,isDraft --jq 'if .isPrerelease or .isDraft then error("Expected published stable release") else "Stable release confirmed" end'
+          gh release edit forever-1.2.0 --notes-file docs/releases/forever-1.2.0-public.md
+      - name: Update existing CurseForge file changelog
+        env:
+          CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
+          CURSEFORGE_PROJECT_ID: ${{ vars.CURSEFORGE_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          [[ "$CURSEFORGE_PROJECT_ID" =~ ^[1-9][0-9]*$ ]]
+          metadata=$(jq -n --rawfile notes docs/releases/forever-1.2.0-public.md '{fileID:9981645,changelog:$notes,changelogType:"markdown",releaseType:"release"}')
+          response=$(curl --fail-with-body --silent --show-error --header "X-Api-Token: $CURSEFORGE_TOKEN" --form-string "metadata=$metadata" "https://wow.curseforge.com/api/projects/$CURSEFORGE_PROJECT_ID/update-file")
+          jq -e '.id == 9981645' <<< "$response"
+          echo "Updated existing CurseForge release file 9981645."
