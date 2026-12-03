@@ -1,4 +1,4 @@
-name: Release WayForth beta on merge
+name: Release WayForth on merge
 
 on:
   pull_request:
@@ -11,7 +11,8 @@ jobs:
   publish:
     if: >-
       github.event.pull_request.merged == true &&
-      startsWith(github.event.pull_request.title, 'Release beta:')
+      (startsWith(github.event.pull_request.title, 'Release beta:') ||
+      startsWith(github.event.pull_request.title, 'Release stable:'))
     permissions:
       contents: write
     uses: ./.github/workflows/release.yml

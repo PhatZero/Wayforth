@@ -2,7 +2,7 @@ name: Release WayForth Forever
 
 on:
   push:
-    tags: ['forever-*b[0-9]*']
+    tags: ['forever-*b[0-9]*', 'forever-[0-9]*.[0-9]*.[0-9]*']
   workflow_call:
     inputs:
       changelog:
@@ -17,7 +17,7 @@ on:
         required: true
         type: string
       curseforge:
-        description: Also submit the beta to CurseForge
+        description: Also submit the release to CurseForge
         type: boolean
         default: false
 
@@ -43,6 +43,11 @@ jobs:
         env:
           VERSION: ${{ steps.select.outputs.version }}
         run: test -n "$VERSION"
+      - name: Check production release readiness
+        env:
+          VERSION: ${{ steps.select.outputs.version }}
+        run: |
+          if [[ "$VERSION" != *b* ]]; then python3 scripts/check_forever_release_readiness.py; fi
 
   build:
     needs: version
@@ -61,11 +66,17 @@ jobs:
         with:
           name: WayForth-Forever
           path: dist
-      - name: Verify pre-QA beta disclosures and source gap provenance
+      - name: Verify release readiness and disclosures
         env:
           CHANGELOG: ${{ inputs.changelog }}
-        run: python3 scripts/check_forever_beta_readiness.py
-      - name: Publish the tested ZIP as a GitHub prerelease
+          VERSION: ${{ needs.version.outputs.number }}
+        run: |
+          if [[ "$VERSION" == *b* ]]; then
+            python3 scripts/check_forever_beta_readiness.py
+          else
+            python3 scripts/check_forever_release_readiness.py
+          fi
+      - name: Publish the tested ZIP to GitHub
         env:
           GH_TOKEN: ${{ github.token }}
           CHANGELOG: ${{ inputs.changelog }}
@@ -76,7 +87,14 @@ jobs:
           [[ ${#archives[@]} == 1 && -f ${archives[0]} ]]
           archive=${archives[0]}
           version=$(unzip -p "$archive" WayForth/WayForth.toc | tr -d '\r' | sed -n 's/^## Version: //p')
-          [[ "$version" =~ ^[0-9]+\.[0-9]+b[1-9][0-9]*$ ]]
+          flags=()
+          if [[ "$version" =~ ^[0-9]+\.[0-9]+b[1-9][0-9]*$ ]]; then
+            flags=(--prerelease)
+          elif [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            flags=(--latest)
+          else
+            exit 1
+          fi
           tag="forever-$version"
           if git ls-remote --exit-code origin "refs/tags/$tag" >/dev/null; then
             git fetch origin "refs/tags/$tag:refs/tags/$tag"
@@ -98,7 +116,7 @@ jobs:
               printf '%s\n' "$CHANGELOG" > "$RUNNER_TEMP/notes.md"
               notes=(--notes-file "$RUNNER_TEMP/notes.md")
             fi
-            gh release create "$tag" "$archive" --target "$GITHUB_SHA" --prerelease \
+            gh release create "$tag" "$archive" --target "$GITHUB_SHA" "${flags[@]}" \
               --title "WayForth $version (Forever)" "${notes[@]}"
           fi
       - name: Submit to CurseForge
