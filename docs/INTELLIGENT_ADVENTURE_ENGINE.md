@@ -35,3 +35,6 @@ Consistent Leveling Route naming; condensed action rows, gold current-action acc
 
 ## 1.2b5 — Shared quest-route interface
 The compact center is now the default for all non-profession guides, including authored starter, zone, chapter and dungeon routes. Uses existing route indices, progress, travel checkpoints, prerequisite recovery, concurrent objectives and next-chapter actions. Existing guide completion progress remains in the top summary while the footer shows player XP. Profession crafting workspace is unchanged. No quest data or authored step ordering is modified.
+
+## 1.2b6 — Visual polish
+Replaces literal ASCII markers with native quest artwork and visual checkboxes, separates live objective counts into a right-aligned column, uses cleaner spacing and dividers, and collapses off-route quest details by default. Applies to all existing quest route types; preserves header, footer, guide progress and profession workspace. No public release.

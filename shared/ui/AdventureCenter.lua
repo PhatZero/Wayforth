@@ -131,13 +131,14 @@ function Center:Model(args)
     local other={}
     for _,q in ipairs(active) do if not routeIDs[q.id] then other[#other+1]=q end end
     if #other>0 then
-        add("heading","IN YOUR QUEST LOG ("..#other..")")
-        for _,q in ipairs(other) do
-            add("other",q.title,"Outside the current route")
+        add("log","Other quests ("..#other..")",nil,nil,nil,args.toggleOther)
+        rows[#rows].expanded=args.otherExpanded~=false
+        if args.otherExpanded~=false then
+            for _,q in ipairs(other) do add("other",q.title) end
         end
     end
     if #upcomingRows>0 then
-        add("heading","UP NEXT")
+        add("heading","Up next")
         for _,entry in ipairs(upcomingRows) do
             add("future",entry.label,entry.detail,entry.index and entry.index>0 and entry.index or nil,nil,entry.action)
             if entry.phase=="objective" and entry.questId then
@@ -213,6 +214,7 @@ function Center:Collect(tracker)
         travel=leg,crossZone=not recovery and not g.isDungeon and map and type(s.mapId)=="number" and map~=s.mapId,
         blocked=blocked,upcoming=upcoming,active=log or {},logUnknown=log==nil,routeIDs=routeIDs,
         snapshot=snapshot,parallel=parallel,concurrent=concurrent,adaptive=g.adaptive,saved=saved,recovery=recovery,
+        otherExpanded=self.otherExpanded==true,toggleOther=function() self.otherExpanded=not self.otherExpanded;self.layoutKey=nil;self:Render(tracker) end,
         checkpoint=not recovery and s.checkpoint and guides.Checkpoint and guides:Checkpoint(s)})
 end
 
@@ -233,7 +235,7 @@ function Center:Make(tracker)
     bar:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-6,-5)
     bar:SetHeight(29)
     self.itemAnchor=bar
-    local caption=line(bar,"LEVELING ROUTE",11,theme.teal)
+    local caption=line(bar,"Route overview",11,theme.muted)
     self.caption=caption
     caption:SetPoint("LEFT",bar,"LEFT",3,0)
     self.pin=theme:Button(bar,75,24,"MAP PIN",function()
@@ -275,15 +277,51 @@ function Center:Make(tracker)
     frame:Hide()
 end
 local colors={heading="teal",accept="gold",turnin="gold",objective="ivory",travel="teal",talk="teal",other="muted",future="muted",notice="gold",detail="muted",manual="ivory"}
-local marks={accept="[ ]",turnin="[ ]",objective="[ ]",travel=">",talk=">",other="*",future="-",manual=">",notice="!"}
+-- Native artwork and checkbox states instead of text glyphs. The left icon
+-- is semantic; the right checkbox is visual only and reflects live evidence.
+local icons={
+    accept="Interface\\GossipFrame\\AvailableQuestIcon",
+    turnin="Interface\\GossipFrame\\ActiveQuestIcon",
+    objective="Interface\\Icons\\INV_Misc_Book_09",
+    travel="Interface\\Icons\\INV_Misc_Map_01",
+    talk="Interface\\GossipFrame\\GossipGossipIcon",
+    other="Interface\\Icons\\INV_Misc_Note_01",
+    future="Interface\\Icons\\INV_Misc_Map_01",
+    manual="Interface\\Icons\\INV_Misc_Book_09",
+    notice="Interface\\GossipFrame\\AvailableQuestIcon",
+    log="Interface\\Icons\\INV_Misc_Book_09",
+}
+function Center:DisplayTitle(row)
+    local title=row.title or ""
+    if row.kind=="objective" and not row.index then
+        local body,count=title:match("^(.-)%s*%((%d+%s*/%s*%d+)%)%s*$")
+        if not body then body,count=title:match("^(.-)%s+(%d+%s*/%s*%d+)%s*$") end
+        if body and body~="" then return body,count:gsub("%s","") end
+    end
+    return title,nil
+end
 function Center:Widget(i,tracker)
     if self.widgets[i] then return self.widgets[i] end
     local button=CreateFrame("Button",nil,self.content)
     local bg=button:CreateTexture(nil,"BACKGROUND");bg:SetAllPoints(button)
     button.bg=bg
     local accent=button:CreateTexture(nil,"ARTWORK");accent:SetPoint("TOPLEFT",button,"TOPLEFT",0,0);accent:SetPoint("BOTTOMLEFT",button,"BOTTOMLEFT",0,0);accent:SetWidth(2);accent:SetColorTexture(unpack(theme.gold));accent:Hide();button.accent=accent
-    button.mark=line(button,"",11,theme.gold);button.mark:SetPoint("TOPLEFT",button,"TOPLEFT",6,-4)
-    button.title=line(button,"",12,theme.ivory);button.title:SetPoint("TOPLEFT",button,"TOPLEFT",30,-4)
+    local icon=button:CreateTexture(nil,"ARTWORK")
+    icon:SetSize(15,15);icon:SetPoint("TOPLEFT",button,"TOPLEFT",8,-5);button.icon=icon
+    local status=button:CreateTexture(nil,"ARTWORK")
+    status:SetSize(18,18);status:SetPoint("TOPRIGHT",button,"TOPRIGHT",-7,-3)
+    status:SetTexture("Interface\\Buttons\\UI-CheckBox-Up");button.status=status
+    local check=button:CreateTexture(nil,"OVERLAY")
+    check:SetAllPoints(status);check:SetTexture("Interface\\Buttons\\UI-CheckBox-Check");button.check=check
+    local rule=button:CreateTexture(nil,"ARTWORK")
+    rule:SetPoint("BOTTOMLEFT",button,"BOTTOMLEFT",8,0)
+    rule:SetPoint("BOTTOMRIGHT",button,"BOTTOMRIGHT",-8,0)
+    rule:SetHeight(1);rule:SetColorTexture(.25,.34,.40,.60);button.rule=rule
+    button.count=line(button,"",11,theme.gold)
+    button.count:SetPoint("TOPRIGHT",button,"TOPRIGHT",-9,-5)
+    button.count:SetWidth(62)
+    if button.count.SetJustifyH then button.count:SetJustifyH("RIGHT") end
+    button.title=line(button,"",12,theme.ivory);button.title:SetPoint("TOPLEFT",button,"TOPLEFT",32,-5)
     button.detail=line(button,"",10,theme.muted);button.detail:SetPoint("TOPLEFT",button.title,"BOTTOMLEFT",0,-2)
     button:EnableMouseWheel(true);button:SetScript("OnMouseWheel",self.wheel)
     button:SetScript("OnClick",function(b)
@@ -321,14 +359,14 @@ function Center:Render(tracker)
     self.frame:Show()
     local guides=ns.Modules.Guides
     local g=guides and guides:GetGuide()
-    self.caption:SetText(g and g.isDungeon and "DUNGEON ROUTE" or "LEVELING ROUTE")
+    self.caption:SetText(g and g.isDungeon and "Dungeon route" or "Route overview")
     local rows=self:Collect(tracker)
     local w=math.max(200,tracker.frame:GetWidth()-36)
     self.content:SetWidth(w)
     local signature=tostring(g and g.id)..":"..tostring(tracker.displayStep and tracker.displayStep.id)..":"..tostring(tracker.displayIndex)
     if signature~=self.signature then self.scroll:SetVerticalScroll(0);self.signature=signature end
     local parts={signature,tostring(w),tostring(self.scroll:GetHeight())}
-    for _,row in ipairs(rows) do parts[#parts+1]=table.concat({row.kind,tostring(row.title),tostring(row.detail),tostring(row.index),tostring(row.done)},"\031") end
+    for _,row in ipairs(rows) do parts[#parts+1]=table.concat({row.kind,tostring(row.title),tostring(row.detail),tostring(row.index),tostring(row.done),tostring(row.expanded)},"\031") end
     local layoutKey=table.concat(parts,"\030")
     local stats,fraction=self:Stats()
     self.stats:SetText(stats)
@@ -345,21 +383,37 @@ function Center:Render(tracker)
         local b=self:Widget(i,tracker);b.row=row
         local heading=row.kind=="heading"
         local selected=row.index and row.index==tracker.displayIndex
+        local isLog=row.kind=="log"
         b:ClearAllPoints();b:SetPoint("TOPLEFT",self.content,"TOPLEFT",0,-y)
         b:SetWidth(w)
-        b.mark:SetText(heading and "" or row.done and "[x]" or marks[row.kind] or "")
-        b.mark:SetTextColor(unpack(row.done and theme.green or theme.gold))
-        b.title:SetWidth(w-42)
-        b.title:SetText(row.title or "")
-        b.title:SetTextColor(unpack(row.done and theme.green or theme[colors[row.kind] or "ivory"]))
-        b.detail:SetWidth(w-42);b.detail:SetText(row.detail or "")
+        local title,counter=self:DisplayTitle(row)
+        local hasCheck=not counter and (row.kind=="accept" or row.kind=="turnin" or row.kind=="objective")
+        local inset=(heading or row.kind=="detail") and 9 or (row.kind=="objective" and not row.index and 47 or 32)
+        local reserved=counter and 76 or (hasCheck and 31 or (isLog and 76 or 12))
+        local icon=icons[row.kind]
+        if icon then
+            b.icon:SetTexture(icon)
+            b.icon:ClearAllPoints();b.icon:SetPoint("TOPLEFT",b,"TOPLEFT",inset-24,-5)
+            b.icon:Show()
+        else b.icon:Hide() end
+        if hasCheck then b.status:Show() else b.status:Hide() end
+        if hasCheck and row.done then b.check:Show() else b.check:Hide() end
+        b.count:SetText(counter or (isLog and (row.expanded and "Hide" or "Show") or ""))
+        if counter or isLog then b.count:Show() else b.count:Hide() end
+        b.count:SetTextColor(unpack(row.done and theme.green or theme.muted))
+        b.title:ClearAllPoints();b.title:SetPoint("TOPLEFT",b,"TOPLEFT",inset,-5)
+        b.title:SetWidth(math.max(100,w-inset-reserved))
+        b.title:SetText(title)
+        b.title:SetTextColor(unpack(row.done and theme.green or (heading and theme.teal or theme[colors[row.kind] or "ivory"])))
+        b.detail:SetWidth(math.max(100,w-inset-12));b.detail:SetText(row.detail or "")
+        if heading or isLog then b.rule:Show() else b.rule:Hide() end
         if row.detail and row.detail~="" then b.detail:Show() else b.detail:Hide() end
-        local h=math.max(heading and 23 or 21,(b.title:GetStringHeight() or 13)+8)
+        local h=math.max(heading and 27 or 24,(b.title:GetStringHeight() or 13)+9)
         if row.detail and row.detail~="" then h=h+(b.detail:GetStringHeight() or 10)+3 end
         b:SetHeight(h)
-        if selected then b.bg:SetColorTexture(.12,.22,.29,1);b.accent:Show()
-        elseif heading then b.bg:SetColorTexture(.06,.10,.15,1);b.accent:Hide()
-        else b.bg:SetColorTexture(.06,.10,.15,i%2==0 and .55 or .15);b.accent:Hide() end
+        if selected then b.bg:SetColorTexture(.11,.20,.27,1);b.accent:Show()
+        elseif heading or isLog then b.bg:SetColorTexture(.08,.13,.19,1);b.accent:Hide()
+        else b.bg:SetColorTexture(.05,.09,.14,i%2==0 and .58 or .20);b.accent:Hide() end
         b:Show();y=y+h+1
     end
     for i=#rows+1,#self.widgets do self.widgets[i]:Hide() end

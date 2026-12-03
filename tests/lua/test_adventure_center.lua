@@ -42,6 +42,7 @@ local function widget()
     function w:SetWordWrap() end
     function w:GetStringHeight() return math.max(12,math.ceil(#self.text/40)*12) end
     function w:SetColorTexture() end
+    function w:SetTexture(v) self.texture=v end
     function w:SetAllPoints() end
     function w:CreateTexture() return widget() end
     function w:EnableMouse() end
@@ -67,7 +68,8 @@ function c:Stats() return "Level 10",0.5 end
 local tracker={frame=widget(),displayStep=step,displayIndex=1,progressBar=widget()}
 c:Render(tracker)
 assert(c.frame:IsShown() and #c.widgets==#rows and c.stats.text=="Level 10")
-assert(c.widgets[3].title.text=="Collect 3/6")
+assert(c.widgets[3].title.text=="Collect" and c.widgets[3].count.text=="3/6")
+assert(c.widgets[2].status:IsShown() and not c.widgets[3].status:IsShown())
 assert(c.widgets[2].accent:IsShown() and not c.widgets[3].accent:IsShown())
 c:Render(tracker);assert(c.widgets[2].accent:IsShown())
 tracker.frame:SetWidth(700);c:Render(tracker)
@@ -102,3 +104,14 @@ assert(view[2].title=="Quest chain needs review")
 view=c:Model({current=authored[3],steps=authored,index=3,checkpoint={display="Arrive in town",finished=false}})
 assert(view[3].title=="Arrive in town")
 print("AdventureCenter: existing route order, navigation, membership, and recovery passed")
+
+local compact=c:Model({current=authored[1],steps=authored,index=1,upcoming=upcoming,active={{id=40,title="Other"}},otherExpanded=false,toggleOther=nextZone})
+local collapsed=false
+for _,r in ipairs(compact) do
+    if r.kind=="log" then collapsed=true;assert(r.title=="Other quests (1)" and not r.expanded and r.action==nextZone) end
+    assert(r.title~="Other")
+end
+assert(collapsed)
+local title,count=c:DisplayTitle({kind="objective",title="Collect scraps (2/8)"})
+assert(title=="Collect scraps" and count=="2/8")
+print("AdventureCenter: native artwork, counters, and collapsed quest log passed")
