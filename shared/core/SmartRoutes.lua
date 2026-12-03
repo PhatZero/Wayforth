@@ -514,6 +514,10 @@ function Routes:Preview(id, mode)
     return nil, "All known steps appear complete."
 end
 function Routes:Switch(id, mode)
+    local selected=ns.Modules.Guides:GetGuide(id)
+    if selected and selected.id==id and selected.adaptive and ns.Modules.AdventurePlanner then
+        return ns.Modules.AdventurePlanner:Start("")
+    end
     mode = MODES[mode] and mode or "recommended"
     local index, message = self:Preview(id, mode)
     if not index then return false, message end
@@ -717,6 +721,7 @@ end
 -- Keep recommended routes near the player's level after completed quests/level-ups.
 -- Does not mark any skipped step complete, and never switches region without consent.
 function Routes:Recalculate(force)
+    if ns.Modules.AdventurePlanner and ns.Modules.AdventurePlanner:IsActive() then return false end
     local settings = ns.Modules.Database
     -- The step-reader owns advancement; legacy heuristics never move its cursor.
     if settings and settings:Get("simpleStepReader") == true then return false end

@@ -9,7 +9,9 @@ ROOT = Path(__file__).resolve().parents[1]
 TOC = ROOT / "clients/forever/manifest/WayForth.toc"
 NAMESPACE = ROOT / "shared/core/Namespace.lua"
 PREFIX = "forever-"
-VERSION = r"[0-9]+\.[0-9]+b[1-9][0-9]*"
+BETA = r"[0-9]+\.[0-9]+b[1-9][0-9]*"
+STABLE = r"[0-9]+\.[0-9]+\.[0-9]+"
+VERSION = rf"(?:{BETA}|{STABLE})"
 
 
 def git(*args):
@@ -21,10 +23,15 @@ def select():
     if ref.startswith("refs/tags/"):
         tag = ref.removeprefix("refs/tags/")
         if not re.fullmatch(PREFIX + VERSION, tag):
-            raise ValueError(f"Invalid Forever beta tag: {tag}")
+            raise ValueError(f"Invalid Forever release tag: {tag}")
         return tag.removeprefix(PREFIX)
 
-    series = re.search(r"^## Version: ([0-9]+\.[0-9]+)b[1-9][0-9]*$", TOC.read_text(), re.M)[1]
+    manifest = re.search(r"^## Version: (.+)$", TOC.read_text(), re.M)[1].strip()
+    if re.fullmatch(STABLE, manifest):
+        return manifest
+    if not re.fullmatch(BETA, manifest):
+        raise ValueError(f"Invalid manifest version: {manifest}")
+    series = manifest.split("b")[0]
     pattern = PREFIX + re.escape(series) + r"b([1-9][0-9]*)"
     tags = git("tag", "--list", PREFIX + series + "b*")
     same_commit = set(git("tag", "--points-at", "HEAD"))
@@ -36,7 +43,7 @@ def select():
 
 def stamp(version):
     if not re.fullmatch(VERSION, version):
-        raise ValueError(f"Invalid Forever beta version: {version}")
+        raise ValueError(f"Invalid Forever release version: {version}")
     for path, pattern, replacement in [
         (TOC, r"^## Version: .+$", f"## Version: {version}"),
         (NAMESPACE, r'^ns.version = "[^"]+"$', f'ns.version = "{version}"'),

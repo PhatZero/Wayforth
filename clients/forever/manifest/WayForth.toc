@@ -2,7 +2,7 @@
 ## Title: |cff24c9e0Way|r|cffffcd73Forth|r
 ## Notes: Offline-first adventure guide and character companion for WoW: Forever.
 ## Author: WoW Forever
-## Version: 1.1b3
+## Version: 1.2.0
 ## SavedVariables: WoWForeverDB
 ## SavedVariablesPerCharacter: WoWForeverCharDB
 ## X-Category: Quest
@@ -58,8 +58,12 @@ UI/Theme.lua
 UI/Navigator.lua
 UI/QuestItems.lua
 UI/QuestItemButton.lua
+UI/AdventureCenter.lua
 UI/Tracker.lua
 UI/Window.lua
+UI/ZonePicker.lua
 UI/Modern.lua
 UI/Minimap.lua
+Core/AdventurePlanner.lua
+Core/MapVisibility.lua
 Core/Bootstrap.lua

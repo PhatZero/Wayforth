@@ -40,6 +40,7 @@ end
 function Interact:Event(event)
     if event=="GOSSIP_CLOSED" or event=="QUEST_FINISHED" then self.handled={};return end
     if event=="GOSSIP_SHOW" then
+        ns:Call("AdventurePlanner","CheckGossip")
         local api=type(C_GossipInfo)=="table" and C_GossipInfo or {}
         if self:Enabled("autoTurnInQuests") then
             for _,q in ipairs(call(api.GetActiveQuests) or {}) do

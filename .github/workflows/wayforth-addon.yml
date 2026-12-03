@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Upload the tested Forever beta to CurseForge
+        description: Upload the tested Forever release to CurseForge
         type: boolean
         default: false
       changelog:

@@ -97,6 +97,8 @@ function Cleanup:OnZoneChanged()
     local previous = self.lastZone
     self.lastZone = zone
     if not previous or previous == zone then return end
+    -- The adaptive route can contain active quests from multiple zones; protect them.
+    if ns.Modules.AdventurePlanner and ns.Modules.AdventurePlanner:IsActive() then return end
     local db = ns.Modules.Database
     if not db or db:Get("cleanupSideQuestsOnZoneChange") ~= true then return end
     if type(InCombatLockdown) == "function" and InCombatLockdown() then

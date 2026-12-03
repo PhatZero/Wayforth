@@ -410,7 +410,7 @@ function Tracker:MakeFrame()
         local button=theme:Button(self.upcomingContent,350,46,"",function()
             if Tracker.upcomingActions and Tracker.upcomingActions[idx] then
                 Tracker.upcomingActions[idx]()
-            elseif Tracker.upcomingIndices and Tracker.upcomingIndices[idx] then
+            elseif Tracker.upcomingIndices and (Tracker.upcomingIndices[idx] or 0)>0 then
                 navigate(Tracker.upcomingIndices[idx],false)
             end
         end,"quiet")
@@ -445,6 +445,12 @@ function Tracker:MakeFrame()
     self.prev=theme:Button(control,97,34,"Previous",function()
         local g=ns.Modules.Guides
         local p=g:GetProgress()
+        if g:GetGuide().adaptive then
+            local nav=ns.Modules.Navigator
+            local index=(nav and nav.overrideIndex) or (p and p.current) or 1
+            if index>1 then navigate(index-1,false) else ns:Print("You are at the first remaining action of this stop.") end
+            return
+        end
         if p then
             local nav=ns.Modules.Navigator
             g:SetCurrent(((nav and nav.overrideIndex) or p.current)-1)
@@ -462,6 +468,9 @@ function Tracker:MakeFrame()
             return
         end
         local g=ns.Modules.Guides
+        if g:GetGuide().adaptive and ns.Modules.AdventurePlanner then
+            ns.Modules.AdventurePlanner:Next();Tracker:Refresh();return
+        end
         local p=g:GetProgress()
         if p then
             local nav=ns.Modules.Navigator
@@ -502,10 +511,12 @@ function Tracker:MakeFrame()
         local navigator = ns.Modules.Navigator
         -- A clicked nearby step is the visible objective. Never silently
         -- skip the hidden underlying route step instead.
-        if navigator and navigator.overrideIndex then
-            guides:SetCurrent(navigator.overrideIndex)
+        if guides:GetGuide().adaptive and ns.Modules.AdventurePlanner then
+            ns.Modules.AdventurePlanner:Skip(navigator and navigator.overrideIndex)
+        else
+            if navigator and navigator.overrideIndex then guides:SetCurrent(navigator.overrideIndex) end
+            guides:SkipCurrent()
         end
-        guides:SkipCurrent()
         ns:Call("Navigator","ResetTarget")
         Tracker:Refresh()
     end)
@@ -711,6 +722,8 @@ function Tracker:MakeFrame()
                 local profession=ns.Modules.ProfessionGuides
                 if profession then profession:CaptureOpenProfession() end
                 Tracker:RenderProfession()
+            elseif ns.Modules.AdventureCenter and ns.Modules.AdventureCenter:Supports(guide) and not ns.char.trackerMinimized then
+                ns.Modules.AdventureCenter:Render(Tracker)
             end
         end
         if not Tracker.objectiveDirty then return end
@@ -750,7 +763,8 @@ end
 function Tracker:RequestObjectiveRefresh(questID)
     if not self.frame or not self.frame:IsShown() or not self.displayStep
         or ns.char and ns.char.trackerMinimized then return end
-    if questID and questID ~= self.displayStep.questId and not self.displayStep.visit then
+    local g=ns.Modules.Guides:GetGuide()
+    if questID and not (ns.Modules.AdventureCenter and ns.Modules.AdventureCenter:Supports(g)) and questID ~= self.displayStep.questId and not self.displayStep.visit then
         local tracked=false
         for _,id in ipairs(self.displayStep.concurrentQuestIds or {}) do if id==questID then tracked=true;break end end
         if not tracked then return end
@@ -988,7 +1002,7 @@ function Tracker:RenderProfessionChecklist(plan,width)
         "STEP 1  |  GATHER MATERIALS",y,width,13,theme.gold)
     y=professionLine(self,"professionPrepLabels","skill",content,
         "Skill "..plan.skill.." / "..plan.target.."  |  Bags + bank (when accessible)",y,width,10,theme.teal)
-    local routeLabel=(plan.offline or plan.verifiedSegment) and "Source-verified route + yellow reserve"
+    local routeLabel=plan.greenFallback and "Live green fallback | one attempt" or (plan.offline or plan.verifiedSegment) and "Source-verified route + yellow reserve"
         or plan.gathering and "Gathering guide" or plan.requiresVerification and "Live orange/yellow recipe only"
         or "Current orange/yellow craft only"
     y=professionLine(self,"professionPrepLabels","route",content,routeLabel,y,width,10,theme.muted)
@@ -1119,7 +1133,7 @@ function Tracker:RenderProfessionChecklist(plan,width)
             local progress=craft.progressType=="observed-cast" and
                 (craft.completed.."/"..craft.required.." crafts") or "craft count unavailable"
             setProfessionText(row,content,range..craft.name.."  |  "..progress,7,y,width-12,38,
-                craft.color=="yellow" and theme.gold or theme.ivory)
+                craft.color=="green" and theme.green or craft.color=="yellow" and theme.gold or theme.ivory)
             local h=math.max(18,math.min(36,(row:GetStringHeight() or 14)+3))
             row:SetHeight(h)
             row:Show()
@@ -1157,7 +1171,7 @@ function Tracker:RenderProfessionCrafts(plan,width)
     end
     y=professionLine(self,"professionCraftLabels","warning",content,
         plan.gathering and (plan.instructions or "Find source-observed zones for gathering.")
-        or "Orange first; yellow crafts have a +10% reserve. A yellow skill-up is not guaranteed.",
+        or (plan.greenFallback and plan.instructions or "Orange first; yellow crafts have a +10% reserve. A yellow skill-up is not guaranteed."),
         y,width,10,theme.muted)
     y=y+8
     self.professionCraftCards=self.professionCraftCards or {}
@@ -1176,7 +1190,7 @@ function Tracker:RenderProfessionCrafts(plan,width)
             card:SetSize(width,101)
             card:ClearAllPoints()
             card:SetPoint("TOPLEFT",content,"TOPLEFT",0,-y)
-            local color=craft.color=="yellow" and theme.gold or {1,.63,.32,1}
+            local color=craft.color=="green" and theme.green or craft.color=="yellow" and theme.gold or {1,.63,.32,1}
             setProfessionText(card.range,card,
                 craft.fromSkill and ("SKILL "..craft.fromSkill.." -> "..craft.toSkill) or
                     ("CURRENT SKILL "..plan.skill),12,10,145,17,theme.teal)
@@ -1304,6 +1318,19 @@ function Tracker:Layout()
             self:RenderProfession()
         else self.professionPanel:Hide() end
     end
+    local center=ns.Modules.AdventureCenter
+    local active=ns.Modules.Guides:GetGuide()
+    if center and center:Supports(active) then
+        self.objectiveCard:Hide();self.upcomingTitle:Hide();self.upcomingScroll:Hide();self.upcomingRange:Hide()
+        if self.professionNav then self.professionNav:Hide() end
+        if ns.char.trackerMinimized then self.summary:Hide();self.controls:Hide();center:Hide();if self.menu then self.menu:Hide() end;if self.picker then self.picker:Hide() end
+        else self.summary:Show();self.controls:Show();center:Render(self) end
+        if self.resizeGrip then
+            if ns.char.trackerMinimized or pref("trackerLocked",false) then self.resizeGrip:Hide() else self.resizeGrip:Show() end
+        end
+        ns:Call("QuestItemButton","Position")
+        return
+    elseif center then center:Hide() end
     local cardH=self:LayoutObjectives(width,height)
     local upcomingY=151+cardH+9
     self.upcomingTitle:ClearAllPoints()
@@ -1347,7 +1374,7 @@ function Tracker:Layout()
             if button.detail.SetMaxLines then button.detail:SetMaxLines(2) end
             button.detail:SetText(entry.detail or "")
             button.detail:SetTextColor(unpack(theme.ivory))
-            button.number:SetText(entry.index>0 and tostring(entry.index) or "")
+            button.number:SetText(entry.order and tostring(entry.order) or (entry.index>0 and tostring(entry.index) or ""))
             button:SetWidth(width-30)
             button:ClearAllPoints()
             button:SetPoint("TOPLEFT",self.upcomingContent,"TOPLEFT",0,-(i-1)*rowHeight)
@@ -1511,6 +1538,12 @@ function Tracker:Refresh()
     local space=ns.Modules.QuestLogSpace
     local logStatus=space and space:Status()
     self.logWarning=space and space:Message(logStatus)
+    if g.adaptive and ns.Modules.AdventurePlanner then
+        if ns.Modules.AdventureCenter then local _,fraction=ns.Modules.AdventureCenter:Stats();self.progressFraction=fraction end
+        local source=step.adventureSourceGuide and guides:GetGuide(step.adventureSourceGuide)
+        local zone=step.zone or (source and source.zone)
+        self.stepCount:SetText("Level "..tostring(type(UnitLevel)=="function" and UnitLevel("player") or "?")..(zone and " | "..zone or ""))
+    end
     if self.logWarning then self.stepCount:SetText(self.logWarning) end
     self.stepCount:SetTextColor(unpack(self.logWarning and theme.gold or theme.teal))
     self.stepTitle:SetText(step.title or "Next objective")
@@ -1629,6 +1662,11 @@ function Tracker:Refresh()
             end
         end
     end
+    if g.adaptive and ns.Modules.AdventurePlanner then
+        for _,entry in ipairs(ns.Modules.AdventurePlanner:Upcoming()) do
+            entries[#entries+1]=entry
+        end
+    end
     local zones=ns.Modules.NextZone
     local options=not simpleReader and zones and zones:Options() or {}
     if simpleReader and zones and zones.ChapterOption then
@@ -1651,7 +1689,7 @@ function Tracker:Refresh()
         self.upcomingOffset=0
     end
     self.upcomingEntries=entries
-    if simpleReader then
+    if simpleReader or g.adaptive then
         self.upcomingTitle:SetText("NEXT GUIDE STEPS")
     elseif #options>0 then
         self.upcomingTitle:SetText("SUGGESTED NEXT ZONES")
@@ -1735,6 +1773,8 @@ end
 function Tracker:Show()
     self:MakeFrame()
     if ns.char then ns.char.trackerVisible=true end
+    local map=ns.Modules.MapVisibility
+    if map and map:IsOpen() then map:RequestTracker();return end
     self.frame:Show()
     if ns.char and ns.char.trackerMinimized then
         self.frame:SetHeight(50)
@@ -1744,6 +1784,8 @@ function Tracker:Show()
 end
 function Tracker:Hide()
     if ns.char then ns.char.trackerVisible=false end
+    local map=ns.Modules.MapVisibility
+    if map then map:CancelTracker() end
     if self.frame then self.frame:Hide() end
     ns:Call("QuestItemButton","Refresh",self)
     ns:Call("Navigator","Hide")

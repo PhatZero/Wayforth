@@ -470,11 +470,15 @@ end
 
 function Navigator:Show()
     self:MakeFrame()
+    local map=ns.Modules.MapVisibility
+    if map and map:IsOpen() then map:RequestArrow();return end
     self.frame:Show()
     self:Refresh()
 end
 
 function Navigator:Hide()
+    local map=ns.Modules.MapVisibility
+    if map then map:CancelArrow() end
     if self.frame then self.frame:Hide() end
 end
 

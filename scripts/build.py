@@ -64,7 +64,7 @@ def source_path(item):
 def manifest():
     text = TOC.read_text(encoding="utf-8-sig")
     assert re.search(r"^## Interface: 16001\s*$", text, re.M), "Forever interface must be 16001"
-    assert re.search(r"^## Version: [0-9]+\.[0-9]+b[1-9][0-9]*\s*$", text, re.M), "Version must match package"
+    assert re.search(r"^## Version: [0-9]+\.[0-9]+(?:b[1-9][0-9]*|\.[0-9]+)\s*$", text, re.M), "Version must match package"
     assert "## SavedVariables: WoWForeverDB" in text
     assert "## SavedVariablesPerCharacter: WoWForeverCharDB" in text
     scripts = [line.strip().replace("\\", "/") for line in text.splitlines()

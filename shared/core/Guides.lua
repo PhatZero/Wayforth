@@ -8,6 +8,11 @@ for _, guide in ipairs(ns.starterGuides or {}) do
     byId[guide.id] = guide
 end
 
+function Guides:RegisterAdaptive(guide)
+    if not byId[guide.id] then ns.starterGuides[#ns.starterGuides+1]=guide end
+    byId[guide.id]=guide
+end
+
 local function progressStore()
     if not ns.char then return nil end
     if type(ns.char.guideProgress) ~= "table" then ns.char.guideProgress = {} end
@@ -91,6 +96,7 @@ end
 function Guides:GetSteps(id, legacy)
     local guide = self:GetGuide(id)
     if not guide then return {} end
+    if guide.adaptive then return guide.steps end
     local classToken
     if type(UnitClass) == "function" then
         local _, token = UnitClass("player")
@@ -199,6 +205,9 @@ end
 
 function Guides:SetActive(id)
     if not byId[id] or not ns.char or #self:GetSteps(id) == 0 then return false end
+    if byId[id].adaptive and ns.Modules.AdventurePlanner then
+        if not ns.Modules.AdventurePlanner:Update(true) then return false end
+    end
     ns.char.activeGuide = id
     ns.char.recentGuides = type(ns.char.recentGuides) == "table" and ns.char.recentGuides or {}
     local recent = { id }
@@ -303,6 +312,7 @@ function Guides:Checkpoint(step)
 end
 
 function Guides:CompleteCurrent(id)
+    if self:GetGuide(id).adaptive then return false,"Quest state must be confirmed by the game." end
     local saved = self:GetProgress(id)
     local steps = self:GetSteps(id)
     if not saved or #steps == 0 then return end
@@ -508,6 +518,11 @@ function Guides:VisitSnapshot(index, id)
 end
 
 function Guides:Sync(id, catchUp)
+    local selected=self:GetGuide(id)
+    if selected and selected.adaptive and ns.Modules.AdventurePlanner then
+        if not ns.Modules.AdventurePlanner:IsActive() then return false end
+        return ns.Modules.AdventurePlanner:Update(catchUp==true)
+    end
     local saved = self:GetProgress(id)
     local steps = self:GetSteps(id)
     if not saved then return false, "No active guide." end
@@ -648,6 +663,7 @@ end
 -- Only a real active quest in the selected guide can move the cursor here;
 -- ordinary quest/zone updates never invoke this recovery.
 function Guides:ResumeOnLogin()
+    if self:GetGuide().adaptive then return false end
     local settings=ns.Modules.Database
     if not settings or settings:Get("simpleStepReader") ~= true then return false end
     local guide=self:GetGuide()
@@ -931,6 +947,7 @@ end
 
 -- Guide steps may be skipped without ever forging a completed-quest flag.
 function Guides:SkipCurrent(id)
+    if self:GetGuide(id).adaptive then return ns.Modules.AdventurePlanner:Skip() end
     local saved = self:GetProgress(id)
     local steps = self:GetSteps(id)
     if not saved or #steps == 0 then return false end
@@ -944,6 +961,7 @@ function Guides:SkipCurrent(id)
 end
 
 function Guides:UndoSkip(id)
+    if self:GetGuide(id).adaptive then return ns.Modules.AdventurePlanner:UndoSkip() end
     local saved = self:GetProgress(id)
     local steps = self:GetSteps(id)
     local index = saved and saved.lastSkippedIndex

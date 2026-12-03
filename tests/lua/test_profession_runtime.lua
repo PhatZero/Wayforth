@@ -101,6 +101,15 @@ assert(yellow.partial and yellow.crafts[1].color=="yellow")
 assert(yellow.crafts[1].required==2 and yellow.crafts[1].bufferExtra==1)
 assert(yellow.materials[1].required==2)
 assert(yellow.yellowPadding==0.10)
+-- Crossing an earlier gap must restore the complete verified suffix even
+-- when the trade window is closed. No old craft totals are invented.
+GetProfessionInfo=function() return "Tailoring","icon",50,75,0,0,197 end
+GetTradeSkillLine=function() return "Other" end
+local recovered=guides:GatherPlan("tailoring")
+assert(recovered.offline and recovered.verified and #recovered.crafts==1)
+assert(recovered.crafts[1].spellId==9003 and recovered.crafts[1].required==250 and recovered.crafts[1].completed==0)
+assert(ns.char.professionRouteProgress.tailoring.startSkill==50)
+GetProfessionInfo=function() return "Tailoring","icon",1,75,0,0,197 end
 ns.professionGatheringCatalog={fishing={
     {client="forever",skillFrom=1,skillUntil=301,zone="Durotar",verified=true,
         mapId=1411,instructions="Observed catch."},
@@ -112,3 +121,30 @@ local gathering=guides:GatherPlan("fishing")
 assert(gathering.gathering and #gathering.gatheringOptions==1)
 assert(gathering.gatheringTarget.zone=="Elwynn Forest")
 print("profession runtime fixture: OK")
+
+-- The exception is restricted to the documented skill bands. Never prefer
+-- a green recipe when a higher color exists; gray is never eligible.
+ns.professionProfiles[#ns.professionProfiles+1]={id="first-aid",name="First Aid",skillLine=129,method="Bandages"}
+-- Reload the module to register the added synthetic profile.
+assert(loadfile("shared/core/ProfessionGuides.lua"))("WayForth",ns)
+guides=ns.Modules.ProfessionGuides
+ns.professionRecipeCatalog["first-aid"]={}
+GetProfessionInfo=function() return "First Aid","icon",77,150,0,0,129 end
+GetTradeSkillLine=function() return "First Aid" end
+GetNumTradeSkills=function() return 1 end
+GetTradeSkillInfo=function() return "Fixture Bandage","easy" end
+local bridge=guides:GatherPlan("first-aid")
+assert(bridge.greenFallback and bridge.crafts[1].color=="green")
+assert(bridge.crafts[1].required==1 and bridge.crafts[1].skillPoints==0)
+assert(bridge.materials[1].required==1 and bridge.yellowBuffer==0)
+assert(guides:Recommendation("first-aid")==nil,"green must not escape the scoped fallback")
+GetNumTradeSkills=function() return 2 end
+GetTradeSkillInfo=function(i) return i==1 and "Fixture Bandage" or "Better Bandage",i==1 and "easy" or "medium" end
+assert(guides:Recommendation("first-aid",true).color=="yellow")
+GetNumTradeSkills=function() return 1 end
+GetTradeSkillInfo=function() return "Fixture Bandage","trivial" end
+assert(guides:Recommendation("first-aid",true)==nil)
+GetTradeSkillInfo=function() return "Fixture Bandage","easy" end
+GetTradeSkillLine=function() return "Other" end
+assert(not guides:GatherPlan("first-aid").greenFallback)
+print("profession runtime: scoped live green fallback and color priority passed")

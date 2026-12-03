@@ -28,6 +28,8 @@ local function dispatch(event, ...)
         if ns.state.loggedIn then return end
         ns.state.loggedIn = true
         invoke("Character", "Capture")
+        invoke("AdventurePlanner", "Prepare")
+        ns:Call("AdventurePlanner","SampleXP",true)
         invoke("Guides", "GetProgress")
         invoke("ProfessionGuides", "Initialize")
         invoke("QuestCleanup", "Initialize")
@@ -39,6 +41,7 @@ local function dispatch(event, ...)
         ns:Call("NextZone", "OnZoneChanged") -- Login starts a fresh settling window.
         invoke("UI", "Initialize")
         invoke("Tracker", "Initialize")
+        ns:Call("MapVisibility","Tick")
         invoke("Minimap", "Initialize")
         invoke("QuestInteractions", "Initialize")
         ns:Call("QuestLogSpace", "Notify")
@@ -51,6 +54,7 @@ local function dispatch(event, ...)
         if event == "QUEST_ACCEPTED" or event == "QUEST_TURNED_IN" or event == "QUEST_REMOVED" then
             ns:Call("Guides", "RecordQuestEvent", event, ...)
         end
+        ns:Call("AdventurePlanner", "OnEvent")
         ns:Call("QuestLogSpace", "Notify")
         local ok, advanced = ns:Call("Guides", "Sync")
         local routeOK, rerouted
@@ -124,6 +128,11 @@ local function dispatch(event, ...)
             ns.state.lastHubEventAt = nil
         end
         ns:Call("Character", "Capture")
+        if event=="PLAYER_XP_UPDATE" or event=="PLAYER_LEVEL_UP" then ns:Call("AdventurePlanner","SampleXP") end
+        if event=="PLAYER_LEVEL_UP" or event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" then
+            ns:Call("AdventurePlanner","OnEvent")
+            if ns.Modules.AdventurePlanner and ns.Modules.AdventurePlanner:IsActive() then ns:Call("Guides","Sync") end
+        end
         if event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
             ns:Call("NextZone", "OnZoneChanged")
         end
@@ -151,7 +160,7 @@ end
 
 -- Coalesce noisy log/watch bursts without delaying accepted/removed/turned-in events.
 local pendingQuestUpdate, elapsedQuestUpdate=false,0
-local elapsedZoneCheck=0
+local elapsedZoneCheck,elapsedMapCheck=0,0
 local function safelyDispatch(event, ...)
     local ok, err = pcall(dispatch, event, ...)
     if not ok then diagnostics:Error("Event " .. event, err) end
@@ -167,6 +176,11 @@ frame:SetScript("OnEvent", function(_, event, ...)
     safelyDispatch(event, ...)
 end)
 frame:SetScript("OnUpdate", function(_, elapsed)
+    elapsedMapCheck=elapsedMapCheck+elapsed
+    if elapsedMapCheck>=0.1 then
+        elapsedMapCheck=0
+        if ns.state.loggedIn and ns.Modules.MapVisibility then ns:Call("MapVisibility","Tick") end
+    end
     -- One inexpensive state check per second lets a landed player see a
     -- suggestion after 30 seconds without requiring a new quest event.
     elapsedZoneCheck=elapsedZoneCheck+elapsed
