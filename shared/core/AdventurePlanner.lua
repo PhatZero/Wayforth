@@ -425,11 +425,17 @@ function Planner:Zones()
     local faction=type(UnitFactionGroup)=="function" and UnitFactionGroup("player")
     local zones,seen={},{}
     for _,g in ipairs(ns.starterGuides or {}) do
-        if g.faction==faction and g.zone and not seen[g.zone] and not g.isDungeon and not g.isProfession
+        if g.faction==faction and g.zone and not g.isDungeon and not g.isProfession
             and not g.isOptional and not g.generatedChapter and not g.factionProgression and not g.allianceProgression
             and not tostring(g.id):find("^zephras%-") then
-            zones[#zones+1]={name=g.zone,level=g.levelMin or 1}
-            seen[g.zone]=true
+            local z=seen[g.zone]
+            if not z then
+                z={name=g.zone,level=g.levelMin or 1,maxLevel=g.levelMax}
+                zones[#zones+1]=z;seen[g.zone]=z
+            else
+                z.level=math.min(z.level,g.levelMin or z.level)
+                if type(g.levelMax)=="number" then z.maxLevel=math.max(z.maxLevel or g.levelMax,g.levelMax) end
+            end
         end
     end
     table.sort(zones,function(a,b) if a.level==b.level then return a.name<b.name end return a.level<b.level end)

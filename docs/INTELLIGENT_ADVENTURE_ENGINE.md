@@ -38,3 +38,6 @@ The compact center is now the default for all non-profession guides, including a
 
 ## 1.2b6 — Visual polish
 Replaces literal ASCII markers with native quest artwork and visual checkboxes, separates live objective counts into a right-aligned column, uses cleaner spacing and dividers, and collapses off-route quest details by default. Applies to all existing quest route types; preserves header, footer, guide progress and profession workspace. No public release.
+
+## 1.2b7 — Zone selector redesign
+Responsive graphical zone cards with native terrain-themed artwork, actual guide level bands, graphical selection indicators, selection summary and progress bar, and a footer anchored within the page. Card count responds to window dimensions; no changes to selected-zone persistence or route eligibility. No public release.

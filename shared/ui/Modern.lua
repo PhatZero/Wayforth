@@ -565,7 +565,7 @@ end
 
 -- Adaptive guide setup is a real start/resume action, not a preview.
 function UI:AdventureDetails(width)
-    local planner=ns.Modules.AdventurePlanner
+    local planner,picker=ns.Modules.AdventurePlanner,ns.Modules.ZonePicker
     local cfg=planner:Settings()
     local zones=planner:Zones()
     local choices=self.adventureZones
@@ -574,55 +574,87 @@ function UI:AdventureDetails(width)
         for _,z in ipairs(zones) do choices[z.name]=not cfg.zones or cfg.zones[z.name]==true end
         self.adventureZones=choices
     end
-    self:Title("Leveling Route", "Choose your zones and let WayForth guide your leveling.",width)
-    local selected=0
-    for _,z in ipairs(zones) do if choices[z.name] then selected=selected+1 end end
-    self:Label("advCount",selected.." of "..#zones.." zones selected",8,64,width-16,12,theme.gold)
-    self:Button("advAll","Select All",8,89,115,30,function()
+    local layout=picker:Layout(width,self.page:GetHeight(),#zones,self.adventurePage)
+    self.adventurePage=layout.page
+    local selected=picker:Count(zones,choices)
+    local level=type(UnitLevel)=="function" and UnitLevel("player")
+    self:Title("Leveling Route", "Choose the zones included in your route.",width)
+    -- One compact selection toolbar, distinct from the zone cards.
+    self:Surface("routeToolbar",8,54,width-16,45)
+    self:Label("routeCount",selected.." / "..#zones.." selected",18,60,155,13,theme.gold)
+    local track=self:Surface("routeSelectionTrack",18,81,130,4)
+    track:SetColorTexture(.14,.21,.28,1)
+    if selected>0 and #zones>0 then
+        local fill=self:Surface("routeSelectionFill",18,81,130*selected/#zones,4)
+        fill:SetColorTexture(unpack(theme.gold))
+    end
+    local bx=width-228
+    self:Button("routeAll","Select all",bx,61,103,30,function()
         for _,z in ipairs(zones) do choices[z.name]=true end
         UI:Refresh()
     end)
-    self:Button("advNone","Clear All",130,89,115,30,function()
+    self:Button("routeNone","Clear all",bx+110,61,103,30,function()
         for _,z in ipairs(zones) do choices[z.name]=false end
         UI:Refresh()
     end)
-    local perPage=12
-    local pages=math.max(1,math.ceil(#zones/perPage))
-    self.adventurePage=math.max(1,math.min(pages,self.adventurePage or 1))
-    local w=math.floor((width-24)/2)
-    for i=1,perPage do
-        local z=zones[(self.adventurePage-1)*perPage+i]
+    for i=1,layout.perPage do
+        local z=zones[layout.first+i-1]
         if z then
             local name=z.name
-            local x=8+((i-1)%2)*(w+8)
-            local y=132+math.floor((i-1)/2)*37
-            self:Button("advZone"..i,(choices[name] and "[x] " or "[ ] ")..name,x,y,w,32,function()
+            local chosen=choices[name]==true
+            local x=8+((i-1)%layout.columns)*(layout.cellW+layout.gap)
+            local y=layout.top+math.floor((i-1)/layout.columns)*(layout.cellH+layout.gap)
+            local p="routeZone"..i
+            local w,h=layout.cellW,layout.cellH
+            local card=self:Surface(p.."card",x,y,w,h,chosen)
+            if chosen then card:SetColorTexture(.095,.155,.205,1)
+            else card:SetColorTexture(.060,.095,.135,1) end
+            local art=self:Icon(p.."icon",picker:Artwork(z),x+7,y+7,35,35)
+            art:SetTexCoord(.08,.92,.08,.92)
+            art:SetVertexColor(chosen and 1 or .67,chosen and 1 or .67,chosen and 1 or .67,1)
+            local title=self:Label(p.."title",name,x+50,y+6,w-83,12,chosen and theme.ivory or theme.muted)
+            if title.SetWordWrap then title:SetWordWrap(false) end
+            local band=picker:Band(z)
+            local inRange=type(level)=="number" and type(z.level)=="number" and type(z.maxLevel)=="number" and level>=z.level and level<=z.maxLevel
+            self:Label(p.."levels",band,x+50,y+26,w-83,10,inRange and theme.teal or theme.muted)
+            local box=self:Icon(p.."box","Interface\\Buttons\\UI-CheckBox-Up",x+w-29,y+13,23,23)
+            box:SetVertexColor(chosen and 1 or .7,chosen and 1 or .7,chosen and 1 or .7,1)
+            if chosen then
+                self:Icon(p.."check","Interface\\Buttons\\UI-CheckBox-Check",x+w-29,y+13,23,23)
+            end
+            self:Hit(p.."hit",x,y,w,h,function()
                 choices[name]=not choices[name]
                 UI:Refresh()
             end)
         end
     end
-    self:Button("advPrev","Previous",8,365,100,30,function()
+    -- Pagination and primary action always fit within the current page height.
+    local prev=self:Button("routePrev","Previous",8,layout.pager,89,27,function()
         UI.adventurePage=math.max(1,UI.adventurePage-1);UI:Refresh()
     end)
-    self:Label("advPage","Page "..self.adventurePage.." / "..pages,116,372,120,11,theme.ivory)
-    self:Button("advNext","Next",width-108,365,100,30,function()
-        UI.adventurePage=math.min(pages,UI.adventurePage+1);UI:Refresh()
+    local nextButton=self:Button("routeNext","Next",width-97,layout.pager,89,27,function()
+        UI.adventurePage=math.min(layout.pages,UI.adventurePage+1);UI:Refresh()
     end)
-    local y=math.max(405,(self.page:GetHeight() or 460)-43)
-    local bw=math.floor((width-32)/3)
-    self:Button("advBack","Back",8,y,bw,35,function()
+    if prev.SetEnabled then prev:SetEnabled(layout.page>1) end
+    if nextButton.SetEnabled then nextButton:SetEnabled(layout.page<layout.pages) end
+    local last=math.min(#zones,layout.first+layout.perPage-1)
+    local pageLabel=self:Label("routePages",(#zones>0 and (layout.first.."–"..last.." of "..#zones.." zones") or "No zones available").."  |  "..layout.page.." / "..layout.pages,104,layout.pager+6,width-208,10,theme.muted)
+    pageLabel:SetJustifyH("CENTER")
+    local bw=math.min(160,math.floor((width-40)/3))
+    self:Button("routeBack","Back",8,layout.footer,bw,33,function()
         UI.adventureZones=nil;UI:ShowTab("Guide Library")
     end)
-    self:Button("advReset","Restore Skips",16+bw,y,bw,35,function()
+    self:Button("routeReset","Restore skips",16+bw,layout.footer,bw,33,function()
         cfg.ignored={};cfg.lastSkipped=nil
-        ns:Print("Skipped adventure quests restored.")
+        ns:Print("Skipped route quests restored.")
     end)
-    self:Button("advStart","Start Route",24+2*bw,y,bw,35,function()
-        if planner:ApplyZones(selected==#zones and nil or choices) then
+    local launch=self:Button("routeStart","Start route",width-8-bw,layout.footer,bw,33,function()
+        if selected>0 and planner:ApplyZones(selected==#zones and nil or choices) then
             UI.adventureZones=nil;UI:Hide()
         end
-    end,"primary")
+    end,true)
+    if launch.SetEnabled then launch:SetEnabled(selected>0) end
+    launch:SetAlpha(selected>0 and 1 or .45)
 end
 
 function UI:Refresh()

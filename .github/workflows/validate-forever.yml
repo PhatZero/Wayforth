@@ -156,6 +156,8 @@ jobs:
         run: lua5.1 tests/lua/test_map_visibility.lua
       - name: Verify compact adventure center model
         run: lua5.1 tests/lua/test_adventure_center.lua
+      - name: Verify responsive zone picker
+        run: lua5.1 tests/lua/test_zone_picker.lua
       - name: Run manifest and offline tests
         run: python3 -m unittest discover -s tests -v
       - name: Build installable addon ZIP
