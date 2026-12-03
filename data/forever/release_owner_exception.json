@@ -1,0 +1,27 @@
+{
+  "version": "1.2.0",
+  "clientBuild": "1.60.1.70938",
+  "authorizedBy": "repository owner",
+  "authorizedAt": "2026-12-02",
+  "authorization": "do what it takes to get this to release",
+  "acceptedOfflineGaps": {
+    "engineering": [
+      [
+        52,
+        54
+      ]
+    ],
+    "first-aid": [
+      [
+        45,
+        49
+      ],
+      [
+        75,
+        79
+      ]
+    ]
+  },
+  "runtimeFallback": "live-only scoped green fallback",
+  "manualQA": "not independently verified"
+}

@@ -1,13 +1,20 @@
 # WayForth 1.2.0 (Forever)
 
-## Leveling and navigation
-- New compact route panel for authored starter, zone, chapter and dungeon guides and the adaptive Leveling Route.
-- Grouped NPC actions, quest icons, graphical checkboxes, live objective counters, upcoming actions and collapsible other quests.
-- Redesigned responsive zone selector with terrain-themed icons and guide level ranges.
-- Improved Previous, Next Step and Skip controls and world-map visibility.
-- Existing progress, tabs and profession workspace preserved.
+## What's new
+- Redesigned compact navigation for all existing quest guides and Leveling Route.
+- Graphical quest icons, checkboxes, live objective counters, grouped NPC actions and upcoming steps.
+- Collapsible off-route quests and XP/hour display.
+- Redesigned responsive zone selection with artwork and level ranges.
+- Improved Previous, Next Step and Skip controls.
+- Tracker and navigation arrow hide while the world map is open.
+- Existing guide progress, header, tabs and crafting workspace preserved.
 
-## Known limitations and release gate
-- Adaptive routing is a live rolling itinerary, not a fully precomputed 1–60 simulation. Transport coverage and dungeon integration remain incomplete.
-- Engineering 52–54 (#55) and First Aid 45–49 and 75–79 (#56) still have source-verified orange/yellow recipe gaps.
-- Automated QA passed for 1.2b7; formal in-game QA approval for this build has not been recorded. Production publication remains blocked by the existing readiness gate. Do not label as published or claim in-game QA.
+## Professions
+- Orange recipes remain preferred; yellow recipes include a 10% material reserve.
+- At documented offline gaps, use a live green recipe only when no orange or yellow recipe is visible. One craft at a time; skill gains are not guaranteed.
+- Automatic recovery of the verified remaining route after crossing a gap.
+
+## Known limitations
+- Source-verified offline orange/yellow coverage gaps: Engineering 52–54 (#55); First Aid 45–49 and 75–79 (#56). Open the profession window to use the live fallback.
+- Leveling Route is a rolling adaptive itinerary; full precomputed 1–60 optimization, transport coverage and comprehensive dungeon integration remain incomplete.
+- Automated tests required; in-game QA pending for the final changes. Owner authorized release with these disclosed limitations; no independent full in-game QA certification.

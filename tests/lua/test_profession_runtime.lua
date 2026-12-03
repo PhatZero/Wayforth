@@ -121,3 +121,30 @@ local gathering=guides:GatherPlan("fishing")
 assert(gathering.gathering and #gathering.gatheringOptions==1)
 assert(gathering.gatheringTarget.zone=="Elwynn Forest")
 print("profession runtime fixture: OK")
+
+-- The exception is restricted to the documented skill bands. Never prefer
+-- a green recipe when a higher color exists; gray is never eligible.
+ns.professionProfiles[#ns.professionProfiles+1]={id="first-aid",name="First Aid",skillLine=129,method="Bandages"}
+-- Reload the module to register the added synthetic profile.
+assert(loadfile("shared/core/ProfessionGuides.lua"))("WayForth",ns)
+guides=ns.Modules.ProfessionGuides
+ns.professionRecipeCatalog["first-aid"]={}
+GetProfessionInfo=function() return "First Aid","icon",77,150,0,0,129 end
+GetTradeSkillLine=function() return "First Aid" end
+GetNumTradeSkills=function() return 1 end
+GetTradeSkillInfo=function() return "Fixture Bandage","easy" end
+local bridge=guides:GatherPlan("first-aid")
+assert(bridge.greenFallback and bridge.crafts[1].color=="green")
+assert(bridge.crafts[1].required==1 and bridge.crafts[1].skillPoints==0)
+assert(bridge.materials[1].required==1 and bridge.yellowBuffer==0)
+assert(guides:Recommendation("first-aid")==nil,"green must not escape the scoped fallback")
+GetNumTradeSkills=function() return 2 end
+GetTradeSkillInfo=function(i) return i==1 and "Fixture Bandage" or "Better Bandage",i==1 and "easy" or "medium" end
+assert(guides:Recommendation("first-aid",true).color=="yellow")
+GetNumTradeSkills=function() return 1 end
+GetTradeSkillInfo=function() return "Fixture Bandage","trivial" end
+assert(guides:Recommendation("first-aid",true)==nil)
+GetTradeSkillInfo=function() return "Fixture Bandage","easy" end
+GetTradeSkillLine=function() return "Other" end
+assert(not guides:GatherPlan("first-aid").greenFallback)
+print("profession runtime: scoped live green fallback and color priority passed")

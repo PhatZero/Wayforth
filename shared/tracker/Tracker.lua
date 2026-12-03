@@ -1002,7 +1002,7 @@ function Tracker:RenderProfessionChecklist(plan,width)
         "STEP 1  |  GATHER MATERIALS",y,width,13,theme.gold)
     y=professionLine(self,"professionPrepLabels","skill",content,
         "Skill "..plan.skill.." / "..plan.target.."  |  Bags + bank (when accessible)",y,width,10,theme.teal)
-    local routeLabel=(plan.offline or plan.verifiedSegment) and "Source-verified route + yellow reserve"
+    local routeLabel=plan.greenFallback and "Live green fallback | one attempt" or (plan.offline or plan.verifiedSegment) and "Source-verified route + yellow reserve"
         or plan.gathering and "Gathering guide" or plan.requiresVerification and "Live orange/yellow recipe only"
         or "Current orange/yellow craft only"
     y=professionLine(self,"professionPrepLabels","route",content,routeLabel,y,width,10,theme.muted)
@@ -1133,7 +1133,7 @@ function Tracker:RenderProfessionChecklist(plan,width)
             local progress=craft.progressType=="observed-cast" and
                 (craft.completed.."/"..craft.required.." crafts") or "craft count unavailable"
             setProfessionText(row,content,range..craft.name.."  |  "..progress,7,y,width-12,38,
-                craft.color=="yellow" and theme.gold or theme.ivory)
+                craft.color=="green" and theme.green or craft.color=="yellow" and theme.gold or theme.ivory)
             local h=math.max(18,math.min(36,(row:GetStringHeight() or 14)+3))
             row:SetHeight(h)
             row:Show()
@@ -1171,7 +1171,7 @@ function Tracker:RenderProfessionCrafts(plan,width)
     end
     y=professionLine(self,"professionCraftLabels","warning",content,
         plan.gathering and (plan.instructions or "Find source-observed zones for gathering.")
-        or "Orange first; yellow crafts have a +10% reserve. A yellow skill-up is not guaranteed.",
+        or (plan.greenFallback and plan.instructions or "Orange first; yellow crafts have a +10% reserve. A yellow skill-up is not guaranteed."),
         y,width,10,theme.muted)
     y=y+8
     self.professionCraftCards=self.professionCraftCards or {}
@@ -1190,7 +1190,7 @@ function Tracker:RenderProfessionCrafts(plan,width)
             card:SetSize(width,101)
             card:ClearAllPoints()
             card:SetPoint("TOPLEFT",content,"TOPLEFT",0,-y)
-            local color=craft.color=="yellow" and theme.gold or {1,.63,.32,1}
+            local color=craft.color=="green" and theme.green or craft.color=="yellow" and theme.gold or {1,.63,.32,1}
             setProfessionText(card.range,card,
                 craft.fromSkill and ("SKILL "..craft.fromSkill.." -> "..craft.toSkill) or
                     ("CURRENT SKILL "..plan.skill),12,10,145,17,theme.teal)

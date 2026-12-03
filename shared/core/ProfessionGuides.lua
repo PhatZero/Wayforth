@@ -103,7 +103,7 @@ end
 -- Read the classic trade-skill list when it is open. It exposes the character's
 -- learned recipes, live skill-up color, reagent quantities and bag counts, which
 -- lets the guide recommend a recipe without bundling stale price/recipe tables.
-function Profession:Recommendation(id)
+function Profession:Recommendation(id,allowGreen)
     local profile=profiles[id]
     if not profile then return nil,"Choose a profession first." end
     if id=="fishing" or id=="herbalism" or id=="mining" or id=="skinning" then
@@ -123,10 +123,12 @@ function Profession:Recommendation(id)
     end
 
     local candidates={}
+    local higherColorSeen=false
     for index=1,math.min(count,1000) do
         local rowOk,name,color=pcall(GetTradeSkillInfo,index)
         local colorName=type(color)=="string" and color:lower() or ""
-        if rowOk and type(name)=="string" and (colorName=="optimal" or colorName=="medium") then
+        if rowOk and (colorName=="optimal" or colorName=="medium") then higherColorSeen=true end
+        if rowOk and type(name)=="string" and (colorName=="optimal" or colorName=="medium" or (allowGreen and colorName=="easy")) then
             local reagentCount=0
             if type(GetTradeSkillNumReagents)=="function" then
                 local reagentsOk,value=pcall(GetTradeSkillNumReagents,index)
@@ -161,11 +163,14 @@ function Profession:Recommendation(id)
                         spellId=tonumber(link:match("enchant:(%d+)") or link:match("spell:(%d+)"))
                     end
                 end
-                local color=colorName=="optimal" and "orange" or "yellow"
+                local color=colorName=="optimal" and "orange" or colorName=="medium" and "yellow" or "green"
                 candidates[#candidates+1]={name=name,spellId=spellId,color=color,reagents=reagents,
-                    total=total,missing=missing,colorRank=color=="orange" and 1 or 2}
+                    total=total,missing=missing,colorRank=color=="orange" and 1 or color=="yellow" and 2 or 3}
             end
         end
+    end
+    if higherColorSeen then
+        for i=#candidates,1,-1 do if candidates[i].color=="green" then table.remove(candidates,i) end end
     end
     table.sort(candidates,function(a,b)
         if a.colorRank~=b.colorRank then return a.colorRank<b.colorRank end
@@ -566,8 +571,10 @@ function Profession:GatherPlan(id)
     end
 
     -- If no fully verified offline route exists, offer only the next
-    -- LIVE orange/yellow recipe instead of assuming a future color boundary.
-    local recipe,message=self:Recommendation(id)
+    -- LIVE orange/yellow recipe; at an explicitly documented source gap,
+    -- allow a single live green craft only if no better color is visible.
+    local gapBridge=(id=="engineering" and skill>=52 and skill<55) or (id=="first-aid" and ((skill>=45 and skill<50) or (skill>=75 and skill<80)))
+    local recipe,message=self:Recommendation(id,gapBridge)
     if not recipe then
         plan.requiresScan=true
         plan.instructions=(plan.coverageGap and ("Offline data gap at skill "..plan.coverageGap..". ") or "")
@@ -577,14 +584,14 @@ function Profession:GatherPlan(id)
         elseif id=="first-aid" and skill>=45 and skill<50 then
             plan.instructions=plan.instructions.." Check Heavy Linen Bandage at a First Aid trainer; use only its live verified color."
         elseif id=="first-aid" and skill>=75 and skill<80 then
-            plan.instructions=plan.instructions.." Train Journeyman First Aid. Heavy Linen Bandage can be green here; the orange/yellow-only policy does not recommend green crafts. Resume at skill 80."
+            plan.instructions=plan.instructions.." Train Journeyman First Aid. Heavy Linen Bandage may be green here. Open the profession window to verify a learned recipe; resume the verified route at skill 80."
         end
         return plan
     end
     local candidates=recipeSnapshots[id]
     local selected
     for _,candidate in ipairs(candidates or {}) do
-        if candidate.color=="orange" or candidate.color=="yellow" then selected=candidate;break end
+        if candidate.color=="orange" or candidate.color=="yellow" or (gapBridge and candidate.color=="green") then selected=candidate;break end
     end
     if not selected then
         plan.instructions="No currently orange/yellow recipe. Train a recipe or rescan."
@@ -598,12 +605,14 @@ function Profession:GatherPlan(id)
         completed=(ns.char.professionSuccessfulCrafts[id] or {})[selected.spellId] or 0
     end
     local isYellow=selected.color=="yellow"
+    local isGreen=selected.color=="green"
+    plan.greenFallback=isGreen
     local craftNeeded=isYellow and math.ceil(1*1.10) or 1
     local done=0
     if ns.char and selected.spellId then
         ns.char.professionLiveCraftProgress=ns.char.professionLiveCraftProgress or {}
         local previous=ns.char.professionLiveCraftProgress[id]
-        if not previous or previous.spellId~=selected.spellId or previous.skill~=skill then
+        if not previous or previous.spellId~=selected.spellId or previous.skill~=skill or (isGreen and completed>previous.baseline) then
             previous={spellId=selected.spellId,skill=skill,baseline=completed}
             ns.char.professionLiveCraftProgress[id]=previous
         end
@@ -611,7 +620,7 @@ function Profession:GatherPlan(id)
     end
     plan.crafts[1]={name=selected.name,color=selected.color,spellId=selected.spellId,
         required=craftNeeded,completed=done,observedTotal=completed,
-        skillPoints=1,bufferExtra=craftNeeded-1,
+        skillPoints=isGreen and 0 or 1,bufferExtra=craftNeeded-1,
         progressType=selected.spellId and "observed-cast" or "unverified"}
     for _,item in ipairs(selected.reagents or {}) do
         local amount=item.count*craftNeeded
@@ -622,6 +631,9 @@ function Profession:GatherPlan(id)
     plan.yellowCrafts=isYellow and craftNeeded or 0
     plan.yellowBuffer=isYellow and craftNeeded-1 or 0
     plan.instructions="Current learned "..selected.color.." recipe only. Yellow crafts have a rounded-up 10% reserve, not guaranteed skill points. Recalculate after every skill gain; missing color ranges remain unverified."
+    if isGreen then
+        plan.instructions="Live green fallback: craft one at a time, only while no orange or yellow recipe is available. Skill gain is not guaranteed. Materials shown cover one attempt, not the full skill band. Recheck after each craft."
+    end
     plan.ready=true
     for _,item in ipairs(plan.materials) do
         if item.missing>0 then plan.ready=false;break end
