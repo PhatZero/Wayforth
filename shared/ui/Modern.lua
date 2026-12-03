@@ -574,7 +574,7 @@ function UI:AdventureDetails(width)
         for _,z in ipairs(zones) do choices[z.name]=not cfg.zones or cfg.zones[z.name]==true end
         self.adventureZones=choices
     end
-    self:Title("Intelligent Adventure", "Choose your zones and let WayForth guide your leveling.",width)
+    self:Title("Leveling Route", "Choose your zones and let WayForth guide your leveling.",width)
     local selected=0
     for _,z in ipairs(zones) do if choices[z.name] then selected=selected+1 end end
     self:Label("advCount",selected.." of "..#zones.." zones selected",8,64,width-16,12,theme.gold)
@@ -618,7 +618,7 @@ function UI:AdventureDetails(width)
         cfg.ignored={};cfg.lastSkipped=nil
         ns:Print("Skipped adventure quests restored.")
     end)
-    self:Button("advStart","Start Adventure",24+2*bw,y,bw,35,function()
+    self:Button("advStart","Start Route",24+2*bw,y,bw,35,function()
         if planner:ApplyZones(selected==#zones and nil or choices) then
             UI.adventureZones=nil;UI:Hide()
         end

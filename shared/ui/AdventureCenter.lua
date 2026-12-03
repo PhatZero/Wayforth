@@ -181,7 +181,7 @@ function Center:Make(tracker)
     bar:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-6,-5)
     bar:SetHeight(29)
     self.itemAnchor=bar
-    local caption=line(bar,"ADVENTURE ROUTE",11,theme.teal)
+    local caption=line(bar,"LEVELING ROUTE",11,theme.teal)
     caption:SetPoint("LEFT",bar,"LEFT",3,0)
     self.pin=theme:Button(bar,75,24,"MAP PIN",function()
         local guides=ns.Modules.Guides

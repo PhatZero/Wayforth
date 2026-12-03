@@ -1,4 +1,4 @@
-# WayForth 1.2 — Intelligent Adventure Engine
+# WayForth 1.2 — Leveling Route Engine
 
 ## Scope and design
 Forever 1.60.1 only. Independently authored routing using existing WayForth data and APIs. Existing step reader, professions, legacy planner, saved guide IDs, and secure quest-item handling are unchanged. No external addon code or data imported by this change.
@@ -16,7 +16,7 @@ Forever 1.60.1 only. Independently authored routing using existing WayForth data
 - [ ] Regression tests and real Forever QA before publishing.
 
 ## Live adaptive guide
-Select Intelligent Adventure (1-60) in the existing guide library. Choose zones using the setup page, select all, or restore skipped quests. Start Adventure activates the existing tracker. Verified accept/objective/turn-in state advances the current stop; grouped pickups remain together until finished. The player can skip a quest without abandoning it. Pause and Auto Advance are respected. Settings persist per character and the stop is recalculated from game state after reload. No preview-only or slash-command workflow remains. This is a rolling live route, not a simulated full 1–60 itinerary or verified XP/time optimizer. Authored starter stories, professions and dungeon guides remain available separately. No routine training/merchant errands.
+Select Leveling Route (1-60) in the existing guide library. Choose zones using the setup page, select all, or restore skipped quests. Start Route activates the existing tracker. Verified accept/objective/turn-in state advances the current stop; grouped pickups remain together until finished. The player can skip a quest without abandoning it. Pause and Auto Advance are respected. Settings persist per character and the stop is recalculated from game state after reload. No preview-only or slash-command workflow remains. This is a rolling live route, not a simulated full 1–60 itinerary or verified XP/time optimizer. Authored starter stories, professions and dungeon guides remain available separately. No routine training/merchant errands.
 
 ## Release gate
 Do not merge or publish until remaining route features, automated tests and owner in-game QA are complete.
@@ -28,4 +28,4 @@ Live route changes: active quests remain eligible outside selected zones, nearby
 Restores an ordered Next Guide Steps list below the live stop. Future phases are informational until live quest evidence makes them actionable. Temporarily hides the tracker and detached arrow whenever the world map opens, without changing the user's saved visibility preference; restores them on close. Automated tests cover both behaviors.
 
 ## 1.2b3 compact middle-panel redesign
-Dedicated AdventureCenter replaces the old objective card and upcoming card list only for Intelligent Adventure. Retains the WayForth header, tabs, summary, bottom controls and resize grip. Stacked rows show location, travel guidance, NPC actions, grouped pickups/turn-ins, live objective counts, nearby active objectives, upcoming actions and other log quests. XP bar reflects actual level XP, not total route completion. Existing authored and profession views remain unchanged. World-map suppression remains active. Future actions are not clickable navigation targets until eligible. Full 1–60 precomputation remains separate work.
+Dedicated AdventureCenter replaces the old objective card and upcoming card list only for Leveling Route. Retains the WayForth header, tabs, summary, bottom controls and resize grip. Stacked rows show location, travel guidance, NPC actions, grouped pickups/turn-ins, live objective counts, nearby active objectives, upcoming actions and other log quests. XP bar reflects actual level XP, not total route completion. Existing authored and profession views remain unchanged. World-map suppression remains active. Future actions are not clickable navigation targets until eligible. Full 1–60 precomputation remains separate work.

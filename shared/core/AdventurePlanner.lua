@@ -174,8 +174,8 @@ end
 
 local ID="wayforth-adventure"
 Planner.id=ID
-local guide={id=ID,title="Intelligent Adventure (1-60)",zone="Adaptive leveling",levelMin=1,levelMax=60,
-    adaptive=true,steps={{id="adventure-start",action="manual",title="Start your adventure",
+local guide={id=ID,title="Leveling Route (1-60)",zone="Adaptive leveling",levelMin=1,levelMax=60,
+    adaptive=true,steps={{id="adventure-start",action="manual",title="Start your leveling route",
     text="Select this guide to begin adaptive quest routing. Existing authored guides remain available."}}}
 function Planner:Settings()
     if not ns.char then return {ignored={}} end
@@ -309,7 +309,7 @@ function Planner:Install(rows)
         local level=currentLevel()
         nextSteps[1]={id="adventure-wait",action="manual",title=level and level>=60 and "Level 60 reached" or "No eligible quest stop",
             text=level and level>=60 and "Congratulations! Choose another WayForth guide whenever you are ready."
-                or "Finish quests in your log, gain a level, or choose more zones. Open Intelligent Adventure in the Guide Library to include all main zones. No quest or waypoint has been invented."}
+                or "Finish quests in your log, gain a level, or choose more zones. Open Leveling Route in the Guide Library to include all main zones. No quest or waypoint has been invented."}
     end
     guide.steps=nextSteps
     cfg.stop=rows and #rows>0 and nextSteps[1].id or nil
