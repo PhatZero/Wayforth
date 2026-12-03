@@ -3,6 +3,10 @@ local _,ns=...
 local Center={}
 ns:RegisterModule("AdventureCenter",Center)
 local theme=ns.Modules.Theme
+-- All quest routes use the same center; crafting retains its own workspace.
+function Center:Supports(guide)
+    return guide~=nil and not guide.isProfession
+end
 local function read(fn,...)
     if type(fn)~="function" then return nil end
     local ok,a,b,c,d,e,f,g,h=pcall(fn,...)
@@ -54,8 +58,8 @@ function Center:Model(args)
     local upcoming=args.upcoming or {}
     local active=args.active or {}
     local snapshot=args.snapshot or function() end
-    local function add(kind,title,detail,index,done)
-        rows[#rows+1]={kind=kind,title=title,detail=detail,index=index,done=done}
+    local function add(kind,title,detail,index,done,action)
+        rows[#rows+1]={kind=kind,title=title,detail=detail,index=index,done=done,action=action}
     end
     local function quest(s,i)
         local id=s.questId
@@ -63,9 +67,14 @@ function Center:Model(args)
         local snap=id and snapshot(id)
         local phase=s.action
         if id then shownPhases[tostring(id)..":"..tostring(phase)]=true end
-        local done=snap and (snap.state=="turnedIn" or phase=="accept" and snap.active or phase=="objective" and snap.ready)
+        local saved=args.saved or {}
+        local key=s.id or i
+        local skipped=key and saved.skipped and saved.skipped[key]
+        local done=(key and saved.completed and saved.completed[key]) or (snap and (snap.state=="turnedIn" or phase=="accept" and snap.active or phase=="objective" and snap.ready))
+        if skipped then add("detail","Skipped: "..name(s));return end
         local prefix=phase=="accept" and "Accept " or phase=="turnin" and "Turn in " or phase=="objective" and "Complete " or ""
         add(phase or "manual",prefix..name(s),nil,i,done)
+        if i==args.index and args.checkpoint then add("detail",args.checkpoint.display or args.checkpoint.text or "Follow the checkpoint instructions.",nil,nil,args.checkpoint.finished) end
         if snap and snap.active and phase=="objective" then
             for _,r in ipairs(snap.rows or {}) do
                 if not r.heading then add("objective",r.display or r.text or "Objective",nil,nil,r.finished) end
@@ -74,7 +83,7 @@ function Center:Model(args)
             elseif #(snap.rows or {})==0 and not snap.ready then add("detail",str(s.text) or snap.status or "Check the quest log.") end
         elseif phase=="objective" and str(s.text) then
             add("detail",s.text)
-        elseif phase=="manual" or not id then
+        elseif phase=="manual" or not id or (not args.adaptive and (phase=="accept" or phase=="turnin")) then
             if str(s.text) and s.text~=s.title then add("detail",s.text) end
         end
     end
@@ -86,6 +95,9 @@ function Center:Model(args)
         add("travel","Travel to "..zone,"Use the in-game map and available transport.")
     end
     if args.blocked then add("notice",args.blocked) end
+    if args.recovery then
+        add("notice","Quest chain needs review",args.recovery)
+    else
     if (current.action=="accept" or current.action=="turnin") and str(current.hub) then
         add("talk","Talk to "..current.hub)
     end
@@ -102,10 +114,16 @@ function Center:Model(args)
     for _,s in ipairs(args.parallel or {}) do
         if s.questId and not routeIDs[s.questId] then quest(s,nil) end
     end
+    for _,r in ipairs(args.concurrent or {}) do
+        if r.questId then routeIDs[r.questId]=true end
+        add("objective",r.display or r.text or "Objective",nil,nil,r.finished)
+    end
+    end -- recovery hides unverified current quest actions
     local upcomingRows={}
+    for id in pairs(args.routeIDs or {}) do routeIDs[id]=true end
     for _,entry in ipairs(upcoming) do
         if entry.questId then routeIDs[entry.questId]=true end
-        if (not entry.questId or not shownPhases[tostring(entry.questId)..":"..tostring(entry.phase)])
+        if (not args.recovery or entry.action) and (not args.adaptive or not entry.questId or not shownPhases[tostring(entry.questId)..":"..tostring(entry.phase)])
             and (not entry.index or entry.index==0 or not seen[entry.index]) then
             upcomingRows[#upcomingRows+1]=entry
         end
@@ -121,7 +139,7 @@ function Center:Model(args)
     if #upcomingRows>0 then
         add("heading","UP NEXT")
         for _,entry in ipairs(upcomingRows) do
-            add("future",entry.label,entry.detail,entry.index and entry.index>0 and entry.index or nil)
+            add("future",entry.label,entry.detail,entry.index and entry.index>0 and entry.index or nil,nil,entry.action)
             if entry.phase=="objective" and entry.questId then
                 local snap=snapshot(entry.questId)
                 if snap and snap.active and not snap.ready then
@@ -136,18 +154,38 @@ function Center:Model(args)
     return rows
 end
 
+-- Reuse the authored reader's already-filtered sequence, navigation actions,
+-- prerequisite recovery, and exact stable step indices. No route mutation.
+function Center:AuthoredUpcoming(entries,steps)
+    local upcoming={}
+    for _,entry in ipairs(entries or {}) do
+        local s=entry.index and steps[entry.index]
+        local copy={}
+        for k,v in pairs(entry) do copy[k]=v end
+        if s then
+            copy.questId=s.questId;copy.phase=s.action
+            copy.detail=s.hub or s.zone or copy.detail
+            -- Keep the numbered gap notices and authored titles from the reader.
+        end
+        upcoming[#upcoming+1]=copy
+        if #upcoming>=48 then break end
+    end
+    return upcoming
+end
 function Center:Collect(tracker)
     local guides=ns.Modules.Guides
     local planner=ns.Modules.AdventurePlanner
     local g=guides:GetGuide()
+    if not self:Supports(g) then return {} end
     local s,index=tracker.displayStep,tracker.displayIndex
     if not s then s,index=guides:CurrentStep() end
-    if not s then return {} end
+    if not s then return {{kind="notice",title="Choose a guide from the Guide Library."}} end
     local steps=guides:GetSteps()
-    local source=s.adventureSourceGuide and guides:GetGuide(s.adventureSourceGuide)
+    local saved=guides:GetProgress() or {}
+    local source=(g.adaptive and s.adventureSourceGuide and guides:GetGuide(s.adventureSourceGuide)) or g
     local low,high=source and source.levelMin,source and source.levelMax
     local band=low and high and ("Levels "..low.."-"..high) or nil
-    local map=read(C_Map and C_Map.GetBestMapForUnit,"player")
+    local map=num(read(C_Map and C_Map.GetBestMapForUnit,"player"))
     local travel=ns.Modules.Travel
     local progress=ns.Modules.QuestProgress
     local cache={}
@@ -158,10 +196,24 @@ function Center:Collect(tracker)
     local log=self:Log()
     local routes=ns.Modules.SmartRoutes
     local blocked=routes and routes.BlockedReason and routes:BlockedReason(s,steps)
-    return self:Model({current=s,index=index,steps=steps,zone=s.zone or source and source.zone or g.zone,band=band,
-        travel=travel and travel:Current(s),crossZone=type(map)=="number" and type(s.mapId)=="number" and map~=s.mapId,
-        blocked=blocked,upcoming=planner and planner:Upcoming() or {},active=log or {},logUnknown=log==nil,
-        snapshot=snapshot,parallel=planner and planner:ParallelObjectives(s) or {}})
+    if not blocked and guides.ConditionReason then blocked=guides:ConditionReason(s,g.id) end
+    local recovery=saved.awaitingQuestMatch and (saved.recoveryReason or "Resolve the missing prerequisite, then use Sync.")
+    local leg=not recovery and travel and travel:Current(s)
+    if leg and travel.CheckpointInstruction and (leg.kind=="flightPath" or leg.kind=="fly" or leg.kind=="bindHearth" or leg.kind=="hearth") then
+        leg={text=(leg.text or "Travel").."\n"..travel:CheckpointInstruction(leg)}
+    end
+    local routeIDs={}
+    if not g.adaptive then
+        for _,step in ipairs(steps) do if step.questId then routeIDs[step.questId]=true end end
+    end
+    local upcoming=g.adaptive and planner and planner:Upcoming() or self:AuthoredUpcoming(tracker.upcomingEntries,steps)
+    local parallel=g.adaptive and planner and planner:ParallelObjectives(s) or {}
+    local concurrent=not g.adaptive and not recovery and not leg and guides.ConcurrentSnapshot and guides:ConcurrentSnapshot(index) or {}
+    return self:Model({current=s,index=index,steps=steps,zone=s.zone or source.zone or g.title,band=band,
+        travel=leg,crossZone=not recovery and not g.isDungeon and map and type(s.mapId)=="number" and map~=s.mapId,
+        blocked=blocked,upcoming=upcoming,active=log or {},logUnknown=log==nil,routeIDs=routeIDs,
+        snapshot=snapshot,parallel=parallel,concurrent=concurrent,adaptive=g.adaptive,saved=saved,recovery=recovery,
+        checkpoint=not recovery and s.checkpoint and guides.Checkpoint and guides:Checkpoint(s)})
 end
 
 local function line(parent,text,size,color)
@@ -182,6 +234,7 @@ function Center:Make(tracker)
     bar:SetHeight(29)
     self.itemAnchor=bar
     local caption=line(bar,"LEVELING ROUTE",11,theme.teal)
+    self.caption=caption
     caption:SetPoint("LEFT",bar,"LEFT",3,0)
     self.pin=theme:Button(bar,75,24,"MAP PIN",function()
         local guides=ns.Modules.Guides
@@ -235,7 +288,8 @@ function Center:Widget(i,tracker)
     button:EnableMouseWheel(true);button:SetScript("OnMouseWheel",self.wheel)
     button:SetScript("OnClick",function(b)
         local row=b.row
-        if row and row.index and row.index>0 then
+        if row and row.action then row.action()
+        elseif row and row.index and row.index>0 then
             ns:Call("Navigator","SetOverride",row.index,false)
             tracker:Refresh()
         end
@@ -265,19 +319,26 @@ function Center:Render(tracker)
     self:Make(tracker)
     if ns.char.trackerMinimized then self.frame:Hide();return end
     self.frame:Show()
+    local guides=ns.Modules.Guides
+    local g=guides and guides:GetGuide()
+    self.caption:SetText(g and g.isDungeon and "DUNGEON ROUTE" or "LEVELING ROUTE")
     local rows=self:Collect(tracker)
     local w=math.max(200,tracker.frame:GetWidth()-36)
     self.content:SetWidth(w)
-    local signature=tostring(tracker.displayStep and tracker.displayStep.id)..":"..tostring(tracker.displayIndex)
+    local signature=tostring(g and g.id)..":"..tostring(tracker.displayStep and tracker.displayStep.id)..":"..tostring(tracker.displayIndex)
     if signature~=self.signature then self.scroll:SetVerticalScroll(0);self.signature=signature end
     local parts={signature,tostring(w),tostring(self.scroll:GetHeight())}
     for _,row in ipairs(rows) do parts[#parts+1]=table.concat({row.kind,tostring(row.title),tostring(row.detail),tostring(row.index),tostring(row.done)},"\031") end
     local layoutKey=table.concat(parts,"\030")
     local stats,fraction=self:Stats()
     self.stats:SetText(stats)
-    if tracker.progressBar then tracker.progressBar:SetWidth(math.max(1,(tracker.frame:GetWidth()-83)*fraction)) end
+    if tracker.progressBar and g and g.adaptive then tracker.progressBar:SetWidth(math.max(1,(tracker.frame:GetWidth()-83)*fraction)) end
     self.fill:SetWidth(math.max(1,(tracker.frame:GetWidth()-38)*fraction))
-    if self.layoutKey==layoutKey then return end
+    if self.layoutKey==layoutKey then
+        -- Refresh row callbacks after guide/zone option changes without relayout.
+        for i,row in ipairs(rows) do if self.widgets[i] then self.widgets[i].row=row end end
+        return
+    end
     self.layoutKey=layoutKey
     local y=0
     for i,row in ipairs(rows) do

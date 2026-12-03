@@ -32,3 +32,6 @@ Dedicated AdventureCenter replaces the old objective card and upcoming card list
 
 ## 1.2b4 local QA polish
 Consistent Leveling Route naming; condensed action rows, gold current-action accent, muted upcoming actions, distinct off-route quests, reduced duplicate stat labels and redundant redraws, level-cap state, correct selected-action Skip, safe Previous within a hub, manual Next while auto-advance is off, and adjusted quest-item positioning. Header/tabs/footer and existing map-suppression regression remain. No public release.
+
+## 1.2b5 — Shared quest-route interface
+The compact center is now the default for all non-profession guides, including authored starter, zone, chapter and dungeon routes. Uses existing route indices, progress, travel checkpoints, prerequisite recovery, concurrent objectives and next-chapter actions. Existing guide completion progress remains in the top summary while the footer shows player XP. Profession crafting workspace is unchanged. No quest data or authored step ordering is modified.

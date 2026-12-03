@@ -722,7 +722,7 @@ function Tracker:MakeFrame()
                 local profession=ns.Modules.ProfessionGuides
                 if profession then profession:CaptureOpenProfession() end
                 Tracker:RenderProfession()
-            elseif guide and guide.adaptive and ns.Modules.AdventureCenter and not ns.char.trackerMinimized then
+            elseif ns.Modules.AdventureCenter and ns.Modules.AdventureCenter:Supports(guide) and not ns.char.trackerMinimized then
                 ns.Modules.AdventureCenter:Render(Tracker)
             end
         end
@@ -764,7 +764,7 @@ function Tracker:RequestObjectiveRefresh(questID)
     if not self.frame or not self.frame:IsShown() or not self.displayStep
         or ns.char and ns.char.trackerMinimized then return end
     local g=ns.Modules.Guides:GetGuide()
-    if questID and not (g and g.adaptive) and questID ~= self.displayStep.questId and not self.displayStep.visit then
+    if questID and not (ns.Modules.AdventureCenter and ns.Modules.AdventureCenter:Supports(g)) and questID ~= self.displayStep.questId and not self.displayStep.visit then
         local tracked=false
         for _,id in ipairs(self.displayStep.concurrentQuestIds or {}) do if id==questID then tracked=true;break end end
         if not tracked then return end
@@ -1320,10 +1320,10 @@ function Tracker:Layout()
     end
     local center=ns.Modules.AdventureCenter
     local active=ns.Modules.Guides:GetGuide()
-    if center and active and active.adaptive then
+    if center and center:Supports(active) then
         self.objectiveCard:Hide();self.upcomingTitle:Hide();self.upcomingScroll:Hide();self.upcomingRange:Hide()
         if self.professionNav then self.professionNav:Hide() end
-        if ns.char.trackerMinimized then self.summary:Hide();self.controls:Hide();center:Hide()
+        if ns.char.trackerMinimized then self.summary:Hide();self.controls:Hide();center:Hide();if self.menu then self.menu:Hide() end;if self.picker then self.picker:Hide() end
         else self.summary:Show();self.controls:Show();center:Render(self) end
         if self.resizeGrip then
             if ns.char.trackerMinimized or pref("trackerLocked",false) then self.resizeGrip:Hide() else self.resizeGrip:Show() end
