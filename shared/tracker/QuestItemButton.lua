@@ -168,7 +168,8 @@ function Item:Coordinates()
     if not right or not top then return nil end
     local scale = card:GetEffectiveScale() / UIParent:GetEffectiveScale()
     -- Match the tracker scale without anchoring to any of its frames.
-    return (right - 90) * scale, (top - 7) * scale, scale
+    local compact=center and card==center.itemAnchor
+    return (right - 90) * scale, (top - (compact and 0 or 7)) * scale, scale
 end
 
 local function place(frame, x, y, scale)

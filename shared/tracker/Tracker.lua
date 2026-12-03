@@ -445,6 +445,12 @@ function Tracker:MakeFrame()
     self.prev=theme:Button(control,97,34,"Previous",function()
         local g=ns.Modules.Guides
         local p=g:GetProgress()
+        if g:GetGuide().adaptive then
+            local nav=ns.Modules.Navigator
+            local index=(nav and nav.overrideIndex) or (p and p.current) or 1
+            if index>1 then navigate(index-1,false) else ns:Print("You are at the first remaining action of this stop.") end
+            return
+        end
         if p then
             local nav=ns.Modules.Navigator
             g:SetCurrent(((nav and nav.overrideIndex) or p.current)-1)
@@ -505,10 +511,12 @@ function Tracker:MakeFrame()
         local navigator = ns.Modules.Navigator
         -- A clicked nearby step is the visible objective. Never silently
         -- skip the hidden underlying route step instead.
-        if navigator and navigator.overrideIndex then
-            guides:SetCurrent(navigator.overrideIndex)
+        if guides:GetGuide().adaptive and ns.Modules.AdventurePlanner then
+            ns.Modules.AdventurePlanner:Skip(navigator and navigator.overrideIndex)
+        else
+            if navigator and navigator.overrideIndex then guides:SetCurrent(navigator.overrideIndex) end
+            guides:SkipCurrent()
         end
-        guides:SkipCurrent()
         ns:Call("Navigator","ResetTarget")
         Tracker:Refresh()
     end)
@@ -1532,7 +1540,9 @@ function Tracker:Refresh()
     self.logWarning=space and space:Message(logStatus)
     if g.adaptive and ns.Modules.AdventurePlanner then
         if ns.Modules.AdventureCenter then local _,fraction=ns.Modules.AdventureCenter:Stats();self.progressFraction=fraction end
-        self.stepCount:SetText("Level "..tostring(type(UnitLevel)=="function" and UnitLevel("player") or "?").." | "..ns.Modules.AdventurePlanner:PaceText())
+        local source=step.adventureSourceGuide and guides:GetGuide(step.adventureSourceGuide)
+        local zone=step.zone or (source and source.zone)
+        self.stepCount:SetText("Level "..tostring(type(UnitLevel)=="function" and UnitLevel("player") or "?")..(zone and " | "..zone or ""))
     end
     if self.logWarning then self.stepCount:SetText(self.logWarning) end
     self.stepCount:SetTextColor(unpack(self.logWarning and theme.gold or theme.teal))

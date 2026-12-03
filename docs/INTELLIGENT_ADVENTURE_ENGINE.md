@@ -29,3 +29,6 @@ Restores an ordered Next Guide Steps list below the live stop. Future phases are
 
 ## 1.2b3 compact middle-panel redesign
 Dedicated AdventureCenter replaces the old objective card and upcoming card list only for Leveling Route. Retains the WayForth header, tabs, summary, bottom controls and resize grip. Stacked rows show location, travel guidance, NPC actions, grouped pickups/turn-ins, live objective counts, nearby active objectives, upcoming actions and other log quests. XP bar reflects actual level XP, not total route completion. Existing authored and profession views remain unchanged. World-map suppression remains active. Future actions are not clickable navigation targets until eligible. Full 1–60 precomputation remains separate work.
+
+## 1.2b4 local QA polish
+Consistent Leveling Route naming; condensed action rows, gold current-action accent, muted upcoming actions, distinct off-route quests, reduced duplicate stat labels and redundant redraws, level-cap state, correct selected-action Skip, safe Previous within a hub, manual Next while auto-advance is off, and adjusted quest-item positioning. Header/tabs/footer and existing map-suppression regression remain. No public release.

@@ -78,7 +78,7 @@ function Center:Model(args)
             if str(s.text) and s.text~=s.title then add("detail",s.text) end
         end
     end
-    local zone=args.zone or current.zone or "Adventure"
+    local zone=args.zone or current.zone or "Leveling Route"
     add("heading",zone..(args.band and "  |  "..args.band or ""))
     if args.travel then
         add("travel",args.travel.text or "Follow travel instructions")
@@ -115,13 +115,13 @@ function Center:Model(args)
     if #other>0 then
         add("heading","IN YOUR QUEST LOG ("..#other..")")
         for _,q in ipairs(other) do
-            add("other",q.title,"Not on displayed route")
+            add("other",q.title,"Outside the current route")
         end
     end
     if #upcomingRows>0 then
         add("heading","UP NEXT")
         for _,entry in ipairs(upcomingRows) do
-            add(entry.phase or "future",entry.label,entry.detail,entry.index and entry.index>0 and entry.index or nil)
+            add("future",entry.label,entry.detail,entry.index and entry.index>0 and entry.index or nil)
             if entry.phase=="objective" and entry.questId then
                 local snap=snapshot(entry.questId)
                 if snap and snap.active and not snap.ready then
@@ -221,15 +221,16 @@ function Center:Make(tracker)
     self.wheel=wheel
     frame:Hide()
 end
-local colors={heading="teal",accept="gold",turnin="gold",objective="ivory",travel="teal",talk="teal",other="muted",future="muted",notice="gold",detail="muted"}
-local marks={accept="[ ]",turnin="[ ]",objective="[ ]",travel=">",talk=">",other="*",future=">",manual=">"}
+local colors={heading="teal",accept="gold",turnin="gold",objective="ivory",travel="teal",talk="teal",other="muted",future="muted",notice="gold",detail="muted",manual="ivory"}
+local marks={accept="[ ]",turnin="[ ]",objective="[ ]",travel=">",talk=">",other="*",future="-",manual=">",notice="!"}
 function Center:Widget(i,tracker)
     if self.widgets[i] then return self.widgets[i] end
     local button=CreateFrame("Button",nil,self.content)
     local bg=button:CreateTexture(nil,"BACKGROUND");bg:SetAllPoints(button)
     button.bg=bg
-    button.mark=line(button,"",11,theme.gold);button.mark:SetPoint("TOPLEFT",button,"TOPLEFT",6,-5)
-    button.title=line(button,"",12,theme.ivory);button.title:SetPoint("TOPLEFT",button,"TOPLEFT",30,-5)
+    local accent=button:CreateTexture(nil,"ARTWORK");accent:SetPoint("TOPLEFT",button,"TOPLEFT",0,0);accent:SetPoint("BOTTOMLEFT",button,"BOTTOMLEFT",0,0);accent:SetWidth(2);accent:SetColorTexture(unpack(theme.gold));accent:Hide();button.accent=accent
+    button.mark=line(button,"",11,theme.gold);button.mark:SetPoint("TOPLEFT",button,"TOPLEFT",6,-4)
+    button.title=line(button,"",12,theme.ivory);button.title:SetPoint("TOPLEFT",button,"TOPLEFT",30,-4)
     button.detail=line(button,"",10,theme.muted);button.detail:SetPoint("TOPLEFT",button.title,"BOTTOMLEFT",0,-2)
     button:EnableMouseWheel(true);button:SetScript("OnMouseWheel",self.wheel)
     button:SetScript("OnClick",function(b)
@@ -256,7 +257,8 @@ function Center:Stats()
     local xp,maxXP=num(read(UnitXP,"player")),num(read(UnitXPMax,"player"))
     local fraction=xp and maxXP and maxXP>0 and math.min(1,xp/maxXP) or 0
     local stats="Level "..tostring(level or "?").."  |  "..(maxXP and maxXP>0 and math.floor(fraction*100).."%" or "XP unavailable").." XP"
-    if p then stats=stats.."  |  "..p:PaceText() end
+    if level and level>=60 then stats="Level 60  |  Level cap reached";fraction=1
+    elseif p then stats=stats.."  |  "..p:PaceText() end
     return stats,fraction
 end
 function Center:Render(tracker)
@@ -268,6 +270,15 @@ function Center:Render(tracker)
     self.content:SetWidth(w)
     local signature=tostring(tracker.displayStep and tracker.displayStep.id)..":"..tostring(tracker.displayIndex)
     if signature~=self.signature then self.scroll:SetVerticalScroll(0);self.signature=signature end
+    local parts={signature,tostring(w),tostring(self.scroll:GetHeight())}
+    for _,row in ipairs(rows) do parts[#parts+1]=table.concat({row.kind,tostring(row.title),tostring(row.detail),tostring(row.index),tostring(row.done)},"\031") end
+    local layoutKey=table.concat(parts,"\030")
+    local stats,fraction=self:Stats()
+    self.stats:SetText(stats)
+    if tracker.progressBar then tracker.progressBar:SetWidth(math.max(1,(tracker.frame:GetWidth()-83)*fraction)) end
+    self.fill:SetWidth(math.max(1,(tracker.frame:GetWidth()-38)*fraction))
+    if self.layoutKey==layoutKey then return end
+    self.layoutKey=layoutKey
     local y=0
     for i,row in ipairs(rows) do
         local b=self:Widget(i,tracker);b.row=row
@@ -282,22 +293,18 @@ function Center:Render(tracker)
         b.title:SetTextColor(unpack(row.done and theme.green or theme[colors[row.kind] or "ivory"]))
         b.detail:SetWidth(w-42);b.detail:SetText(row.detail or "")
         if row.detail and row.detail~="" then b.detail:Show() else b.detail:Hide() end
-        local h=math.max(heading and 25 or 24,(b.title:GetStringHeight() or 13)+11)
+        local h=math.max(heading and 23 or 21,(b.title:GetStringHeight() or 13)+8)
         if row.detail and row.detail~="" then h=h+(b.detail:GetStringHeight() or 10)+3 end
         b:SetHeight(h)
-        if selected then b.bg:SetColorTexture(.12,.22,.29,1)
-        elseif heading then b.bg:SetColorTexture(.06,.10,.15,1)
-        else b.bg:SetColorTexture(.06,.10,.15,i%2==0 and .55 or .15) end
+        if selected then b.bg:SetColorTexture(.12,.22,.29,1);b.accent:Show()
+        elseif heading then b.bg:SetColorTexture(.06,.10,.15,1);b.accent:Hide()
+        else b.bg:SetColorTexture(.06,.10,.15,i%2==0 and .55 or .15);b.accent:Hide() end
         b:Show();y=y+h+1
     end
     for i=#rows+1,#self.widgets do self.widgets[i]:Hide() end
     self.content:SetHeight(math.max(1,y))
     self.maxScroll=math.max(0,y-self.scroll:GetHeight())
     self.scroll:SetVerticalScroll(math.min(self.maxScroll,self.scroll:GetVerticalScroll()))
-    local stats,fraction=self:Stats()
-    self.stats:SetText(stats)
-    if tracker.progressBar then tracker.progressBar:SetWidth(math.max(1,(tracker.frame:GetWidth()-83)*fraction)) end
-    self.fill:SetWidth(math.max(1,(tracker.frame:GetWidth()-38)*fraction))
 end
 function Center:Hide()
     if self.frame then self.frame:Hide() end

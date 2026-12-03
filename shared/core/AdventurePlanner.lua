@@ -223,7 +223,7 @@ function Planner:BuildUpcoming(plan, currentRows)
         local title=s.questName or tostring(s.title or row.questId):gsub("^Pick up:%s*",""):gsub("^Work on:%s*",""):gsub("^Complete:%s*",""):gsub("^Turn in:%s*","")
         local prefix=phase=="accept" and "Accept " or phase=="objective" and "Work on " or "Turn in "
         entries[#entries+1]={index=0,order=#entries+1,label=prefix..title,
-            detail=(future and "After previous quest action | " or "")..tostring(s.zone or row.zone or "")..(s.hub and " | "..s.hub or ""),
+            detail=(future and "After previous action | " or "")..tostring(s.zone or row.zone or "")..(s.hub and " | "..s.hub or ""),
             questId=row.questId,phase=phase}
     end
     local function remember(row)
@@ -406,8 +406,8 @@ function Planner:Start(msg)
     ns:Call("Navigator","Refresh")
     return true
 end
-function Planner:Skip()
-    local s=ns.Modules.Guides:CurrentStep(ID)
+function Planner:Skip(index)
+    local s=index and guide.steps[index] or ns.Modules.Guides:CurrentStep(ID)
     if not s or not s.questId then return false end
     local cfg=self:Settings()
     cfg.ignored[s.questId]=true
@@ -448,7 +448,12 @@ end
 function Planner:Next()
     -- Next is not a substitute for actual quest state. Use explicit Skip if needed.
     self.dirty=true
-    if not self:Update(false) then ns:Print("Finish the current action or use Skip. Quest completion is verified by the game.") end
+    if not self:Update(false) then
+        local db=ns.Modules.Database
+        if db and (db:Get("guidePaused")==true or db:Get("autoAdvance")==false) then
+            self:Update(true)
+        else ns:Print("Finish the current action or use Skip. Quest completion is verified by the game.") end
+    end
 end
 Planner:Register()
 

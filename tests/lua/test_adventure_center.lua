@@ -67,6 +67,8 @@ local tracker={frame=widget(),displayStep=step,displayIndex=1,progressBar=widget
 c:Render(tracker)
 assert(c.frame:IsShown() and #c.widgets==#rows and c.stats.text=="Level 10")
 assert(c.widgets[3].title.text=="Collect 3/6")
+assert(c.widgets[2].accent:IsShown() and not c.widgets[3].accent:IsShown())
+c:Render(tracker);assert(c.widgets[2].accent:IsShown())
 tracker.frame:SetWidth(700);c:Render(tracker)
 assert(c.content:GetWidth()==664)
 ns.char.trackerMinimized=true;c:Render(tracker)
