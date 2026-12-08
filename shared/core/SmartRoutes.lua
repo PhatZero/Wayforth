@@ -766,7 +766,7 @@ function Routes:PickupRequiredLevel(step, steps)
     end
     local minimum=0
     local function include(n)
-        if type(n)=="number" and n>=1 and n<=60 then minimum=math.max(minimum,n) end
+        if type(n)=="number" and n>=1 and n<math.huge then minimum=math.max(minimum,n) end
     end
     include(pickup.minLevel)
     include(pickup.questLevel or pickup.level)

@@ -58,8 +58,7 @@ function Guides:StartingRecommendation()
         if not guide.isProfession and not guide.isDungeon and not guide.isOptional and not guide.adaptive
             and (not guide.faction or not faction or guide.faction==faction)
             and (not guide.class or guide.class==classToken)
-            and (guide.zone~="Zephras Isle" or sky)
-            and #self:GetSteps(guide.id)>0 then
+            and (guide.zone~="Zephras Isle" or sky) then
             local lo,hi=guide.levelMin or 1,guide.levelMax or 60
             local distance=level<lo and lo-level or level>hi and level-hi or 0
             local score=distance*100
@@ -67,7 +66,8 @@ function Guides:StartingRecommendation()
             if level>10 and guide.zone==currentZone then score=score-25 end
             if home and self:Continent(guide)==home[1] then score=score-5 end
             if guide.generatedChapter then score=score-2 end
-            if not best or score<bestScore or score==bestScore and guide.id<best.id then
+            if (not best or score<bestScore or score==bestScore and guide.id<best.id)
+                and #self:GetSteps(guide.id)>0 then
                 best,bestScore=guide,score
             end
         end
