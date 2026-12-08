@@ -158,6 +158,8 @@ jobs:
         run: lua5.1 tests/lua/test_adventure_center.lua
       - name: Verify responsive zone picker
         run: lua5.1 tests/lua/test_zone_picker.lua
+      - name: Verify character recommendations, retired tutorial and dependent guide filters
+        run: lua5.1 tests/lua/test_guide_library_consolidation.lua
       - name: Run manifest and offline tests
         run: python3 -m unittest discover -s tests -v
       - name: Build installable addon ZIP

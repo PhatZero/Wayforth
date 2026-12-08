@@ -120,7 +120,9 @@ function Progress:Get(questID)
     local result = {questID = questID, active = active, rows = {}, completed = 0}
     if not active then
         local pending = ns.state and ns.state.acceptedQuestIDs and ns.state.acceptedQuestIDs[questID]
-        local turnedIn = call(api.IsQuestFlaggedCompleted, questID) == true
+        local guides = ns.Modules.Guides
+        local turnedIn = (guides and guides.HistoricalQuestCompleted and guides:HistoricalQuestCompleted(questID))
+            or call(api.IsQuestFlaggedCompleted, questID) == true
             or call(IsQuestFlaggedCompleted, questID) == true
             or ns.char and ns.char.turnedInQuests and ns.char.turnedInQuests[questID] == true
         if pending then

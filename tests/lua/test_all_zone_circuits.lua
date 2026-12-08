@@ -126,9 +126,9 @@ assert(groupedPairs>25,"No meaningful multi-pickup circuits were generated")
 assert(guides:GetGuide("alliance-westfall").routeStyle=="authored-circuits",
     "Hand-authored Westfall must not be rebuilt from the source catalog")
 assert(guides:GetGuide("zephras-alliance").routeStyle==nil
-    and guides:GetGuide("zephras-horde").routeStyle==nil
-    and guides:GetGuide("first-steps").routeStyle==nil,
-    "Already-authored Skyborne/tutorial guides must remain untouched")
+    and guides:GetGuide("zephras-horde").routeStyle==nil,
+    "Already-authored Skyborne guides must remain untouched")
+assert(not guides:GetGuide("first-steps"),"Retired tutorial is not registered")
 assert(guides:GetGuide("dungeon-hall-of-thanes").routeStyle==nil,
     "Dungeon route and pre-run checklist must remain intact")
 

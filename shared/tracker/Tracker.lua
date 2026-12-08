@@ -1755,6 +1755,13 @@ function Tracker:Refresh()
     end
     if self.minimizeButton then self.minimizeButton:SetLabel(ns.char and ns.char.trackerMinimized and "+" or "-") end
     self.displayStep=step
+    if not focus and guides.IsRouteEnd and guides:IsRouteEnd() then
+        self.stepTitle:SetText("End of route")
+        self.objectiveCaption:SetText("STEP COMPLETE")
+        self.objectiveText:SetText("Choose the next chapter if available, or review remaining work.")
+        self.location:SetText("")
+        self.displayStep=nil
+    end
     self.allowLiveInstructionText=not blocked and not leg and not saved.awaitingQuestMatch
     if saved.awaitingQuestMatch then self.displayStep=nil end
     self.displayIndex=index

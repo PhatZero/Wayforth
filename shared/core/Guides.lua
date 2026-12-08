@@ -5,7 +5,7 @@ ns:RegisterModule("Guides", Guides)
 local byId = {}
 for _, guide in ipairs(ns.starterGuides or {}) do
     if ns.Modules.QuestLocations then ns.Modules.QuestLocations:Prepare(guide) end
-    byId[guide.id] = guide
+    if guide.id ~= "first-steps" then byId[guide.id] = guide end
 end
 
 function Guides:RegisterAdaptive(guide)
@@ -19,16 +19,63 @@ local function progressStore()
     return ns.char.guideProgress
 end
 
-local function defaultGuide()
-    if type(UnitRace) == "function" and type(UnitFactionGroup) == "function" then
-        local _, token = UnitRace("player")
-        if tostring(token or ""):lower():find("skyborne", 1, true) then
-            local faction = UnitFactionGroup("player")
-            if faction == "Alliance" then return "zephras-alliance" end
-            if faction == "Horde" then return "zephras-horde" end
+-- Native starter geography comes from race; class controls eligible steps.
+local native = {
+    HUMAN={"Eastern Kingdoms","Elwynn Forest"}, DWARF={"Eastern Kingdoms","Dun Morogh"},
+    GNOME={"Eastern Kingdoms","Dun Morogh"}, NIGHTELF={"Kalimdor","Teldrassil"},
+    ORC={"Kalimdor","Durotar"}, TROLL={"Kalimdor","Durotar"},
+    TAUREN={"Kalimdor","Mulgore"}, UNDEAD={"Eastern Kingdoms","Tirisfal Glades"},
+    SCOURGE={"Eastern Kingdoms","Tirisfal Glades"},
+}
+local zoneContinent={
+    ["Elwynn Forest"]="Eastern Kingdoms",["Dun Morogh"]="Eastern Kingdoms",
+    ["Tirisfal Glades"]="Eastern Kingdoms",["Teldrassil"]="Kalimdor",
+    ["Durotar"]="Kalimdor",["Mulgore"]="Kalimdor",["Zephras Isle"]="Starter Islands",
+}
+function Guides:Continent(guide)
+    return guide and (zoneContinent[guide.zone] or guide.continent) or nil
+end
+function Guides:StartingRecommendation()
+    local race,token,class,classToken
+    if type(UnitRace)=="function" then race,token=UnitRace("player") end
+    if type(UnitClass)=="function" then class,classToken=UnitClass("player") end
+    token=tostring(token or race or ""):upper():gsub("[^%w]","")
+    local faction=type(UnitFactionGroup)=="function" and UnitFactionGroup("player")
+    local level=type(UnitLevel)=="function" and UnitLevel("player") or 1
+    if type(level)~="number" or level<1 then level=1 end
+    local home=native[token]
+    local sky=token:find("SKYBORNE",1,true)~=nil
+    if sky then
+        home={faction=="Alliance" and "Eastern Kingdoms" or faction=="Horde" and "Kalimdor" or "Starter Islands",
+            "Zephras Isle"}
+    end
+    local result={race=race,class=class,classToken=classToken,faction=faction,level=level,
+        continent=home and home[1],zone=home and home[2]}
+    local best,bestScore
+    local currentZone=type(GetRealZoneText)=="function" and GetRealZoneText()
+        or type(GetZoneText)=="function" and GetZoneText()
+    for _,guide in pairs(byId) do
+        if not guide.isProfession and not guide.isDungeon and not guide.isOptional and not guide.adaptive
+            and (not guide.faction or not faction or guide.faction==faction)
+            and (not guide.class or guide.class==classToken)
+            and (guide.zone~="Zephras Isle" or sky) then
+            local lo,hi=guide.levelMin or 1,guide.levelMax or 60
+            local distance=level<lo and lo-level or level>hi and level-hi or 0
+            local score=distance*100
+            if home and guide.zone==home[2] and level<=13 then score=score-35 end
+            if level>10 and guide.zone==currentZone then score=score-25 end
+            if home and self:Continent(guide)==home[1] then score=score-5 end
+            if guide.generatedChapter then score=score-2 end
+            if (not best or score<bestScore or score==bestScore and guide.id<best.id)
+                and #self:GetSteps(guide.id)>0 then
+                best,bestScore=guide,score
+            end
         end
     end
-    return "first-steps"
+    if best then result.guideId=best.id;result.guideZone=best.zone;result.guideContinent=self:Continent(best) end
+    if not result.continent then result.continent=result.guideContinent end
+    if not result.zone then result.zone=result.guideZone end
+    return result
 end
 
 local function stepKey(step, index)
@@ -36,8 +83,30 @@ local function stepKey(step, index)
 end
 
 function Guides:GetGuide(id)
-    local active = id or (ns.char and ns.char.activeGuide) or defaultGuide()
-    return byId[active] or byId["first-steps"]
+    if id then return byId[id] end
+    local active=ns.char and ns.char.activeGuide
+    if active and byId[active] then return byId[active] end
+    local recommendation=self:StartingRecommendation()
+    local fallback=byId[recommendation.guideId or ""] or byId["wayforth-adventure"]
+    if not fallback then
+        for _,guide in ipairs(ns.starterGuides or {}) do
+            if byId[guide.id]==guide then fallback=guide;break end
+        end
+    end
+    if fallback and ns.char then ns.char.activeGuide=fallback.id end
+    return fallback
+end
+
+function Guides:MigrateRetiredGuide()
+    if not ns.char then return end
+    if ns.char.favorites then ns.char.favorites["first-steps"]=nil end
+    for _,field in ipairs({"recentGuides","trackerOpenTabs"}) do
+        local entries=ns.char[field]
+        if type(entries)=="table" then
+            for i=#entries,1,-1 do if entries[i]=="first-steps" then table.remove(entries,i) end end
+        end
+    end
+    if ns.char.activeGuide=="first-steps" or not ns.char.activeGuide then self:GetGuide() end
 end
 
 function Guides:List(kind)
@@ -146,6 +215,9 @@ function Guides:GetSteps(id, legacy)
             -- Only observed Forever metadata supplements missing minimum levels.
             -- Do not assume an unknown/Classic level is a Forever requirement.
             if catalogEntry and catalogEntry.source=="forever" then
+                if type(catalogEntry.level)=="number" and catalogEntry.level>=1 and catalogEntry.level<=60 then
+                    resolved.questLevel=catalogEntry.level
+                end
                 local minimum=catalogEntry.minLevel
                 if not resolved.minLevel and type(minimum)=="number" and minimum>=1 and minimum<=60 then
                     resolved.minLevel=minimum
@@ -330,9 +402,43 @@ local function queryBoolean(func, questID)
     return ok and value == true
 end
 
+-- Refresh the current character's game history; never store it account-wide.
+-- This includes quests turned in before WayForth was installed.
+function Guides:RefreshCompletionHistory()
+    local history = {}
+    local modern = C_QuestLog and C_QuestLog.GetAllCompletedQuestIDs
+    if type(modern) == "function" then
+        local ok, ids = pcall(modern)
+        if ok and type(ids) == "table" then
+            pcall(function()
+                for _, id in pairs(ids) do
+                    if type(id) == "number" and id > 0 and id == math.floor(id) then history[id] = true end
+                end
+            end)
+        end
+    end
+    if type(GetQuestsCompleted) == "function" then
+        local legacy = {}
+        local ok, ids = pcall(GetQuestsCompleted, legacy)
+        if ok then
+            pcall(function()
+                for id, done in pairs(type(ids) == "table" and ids or legacy) do
+                    if type(id) == "number" and id > 0 and done == true then history[id] = true end
+                end
+            end)
+        end
+    end
+    self.completionHistory = history
+end
+
+function Guides:HistoricalQuestCompleted(questID)
+    return (self.completionHistory and self.completionHistory[questID] == true)
+        or queryBoolean(C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted, questID)
+        or queryBoolean(IsQuestFlaggedCompleted, questID)
+end
+
 local function questCompleted(questID, saved)
-    if queryBoolean(C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted, questID)
-        or queryBoolean(IsQuestFlaggedCompleted, questID) then return true end
+    if Guides:HistoricalQuestCompleted(questID) then return true end
     if saved and saved.rebuiltFromGame then
         -- A rebuilt guide must not re-import pre-rebuild addon-only turn-in
         -- history during normal Sync. New, observed turn-ins are recorded below.
@@ -364,10 +470,12 @@ end
 
 local function hasQuestAPIs()
     return type(C_QuestLog) == "table"
-        and (type(C_QuestLog.IsQuestFlaggedCompleted) == "function"
+        and (type(C_QuestLog.GetAllCompletedQuestIDs) == "function"
+            or type(C_QuestLog.IsQuestFlaggedCompleted) == "function"
             or type(C_QuestLog.IsOnQuest) == "function"
             or type(C_QuestLog.GetLogIndexForQuestID) == "function")
         or type(IsQuestFlaggedCompleted) == "function"
+        or type(GetQuestsCompleted) == "function"
         or type(GetQuestLogIndexByID) == "function"
 end
 
@@ -406,10 +514,14 @@ end
 
 local function readQuestStatus(questID, cache, saved)
     if cache[questID] then return cache[questID] end
+    local active = questActive(questID)
+    local historical = questCompleted(questID, saved)
+    local justTurnedIn = ns.state and ns.state.lastTurnedInQuestID == questID
     local status = {
-        turnedIn = questCompleted(questID, saved),
-        active = questActive(questID),
+        turnedIn = historical and (not active or justTurnedIn),
+        active = active,
         ready = questReady(questID),
+        activeRepeat = active and historical and not justTurnedIn,
     }
     cache[questID] = status
     return status
@@ -518,6 +630,7 @@ function Guides:VisitSnapshot(index, id)
 end
 
 function Guides:Sync(id, catchUp)
+    self:RefreshCompletionHistory()
     local selected=self:GetGuide(id)
     if selected and selected.adaptive and ns.Modules.AdventurePlanner then
         if not ns.Modules.AdventurePlanner:IsActive() then return false end
@@ -556,6 +669,9 @@ function Guides:Sync(id, catchUp)
                 -- Only use actual quest evidence as a catch-up anchor.
                 -- Manual steps with no quest ID never get marked complete.
                 if not anchor or index > anchor then anchor = index end
+            elseif status.activeRepeat and (step.action == "objective" or step.action == "turnin") then
+                -- A previous run's saved completion cannot complete the new run.
+                saved.completed[key] = nil
             end
         end
     end
@@ -571,6 +687,7 @@ function Guides:Sync(id, catchUp)
     if catchUp and anchor and anchor > saved.current then
         self:SetCurrent(anchor, id)
     end
+    local function advanceCompleted()
     while (catchUp or automatic) and saved.current < #steps do
         local step = steps[saved.current]
         if not saved.completed[stepKey(step, saved.current)] then break end
@@ -582,6 +699,8 @@ function Guides:Sync(id, catchUp)
             and not satisfied(step, readQuestStatus(step.questId, cache, saved)) then break end
         self:SetCurrent(saved.current + 1, id)
     end
+    end
+    advanceCompleted()
     local recoveryReason
     if simple then
         -- Only the guide reader owns automatic cursor progression. Hub sweeps,
@@ -629,6 +748,104 @@ function Guides:Sync(id, catchUp)
             -- We do NOT mark unavailable/older steps complete just to catch up.
             ns.Modules.SmartRoutes:Recalculate(true)
             recoveryReason = saved.recoveryReason
+        end
+    end
+    -- Recovery may select another already-completed step. Revalidate before
+    -- exposing it as the new navigation target.
+    advanceCompleted()
+    -- A generated chapter is grouped into pickup/work/turn-in phases. A
+    -- minimum-level gate on one pickup must not strand other available work.
+    -- Preserve the authored keys of bypassed phases separately from completion
+    -- and explicit player skips. Never cross an unfinished manual checkpoint.
+    if selected and (selected.generatedChapter or selected.routeCircuits or (selected.levelMin and selected.zone and not selected.isDungeon and not selected.isProfession)) and (catchUp or automatic)
+        and not saved.awaitingQuestMatch then
+        local routes = ns.Modules.SmartRoutes
+        local level = type(UnitLevel) == "function" and UnitLevel("player")
+        if routes and routes.BlockedReason and type(level) == "number" then
+            local function questPhase(step)
+                return step and type(step.questId) == "number"
+                    and (step.action == "accept" or step.action == "objective" or step.action == "turnin")
+            end
+            local function pending(i)
+                local step = steps[i]
+                local key = stepKey(step,i)
+                if saved.skipped[key] then return false end
+                if questPhase(step) then
+                    return not satisfied(step, readQuestStatus(step.questId,cache,saved))
+                end
+                return not saved.completed[key]
+            end
+            local function actionable(i)
+                local step = steps[i]
+                if not questPhase(step) or not pending(i) then return false end
+                local status = readQuestStatus(step.questId,cache,saved)
+                if step.action == "accept" then
+                    if status.active or status.turnedIn then return false end
+                elseif not status.active or (step.action == "turnin" and not status.ready)
+                    or (step.action == "objective" and status.ready) then return false end
+                return not routes:BlockedReason(step,steps) and not self:ConditionReason(step,selected.id)
+            end
+            local function levelLocked(step)
+                if not questPhase(step) or readQuestStatus(step.questId,cache,saved).active then return false end
+                local minimum = routes.PickupRequiredLevel and routes:PickupRequiredLevel(step,steps)
+                return type(minimum) == "number" and level < minimum
+            end
+            local deferred = type(saved.deferredLevelSteps) == "table" and saved.deferredLevelSteps or {}
+            local current = saved.current
+            local currentStep = steps[current]
+            if questPhase(currentStep) and pending(current) and levelLocked(currentStep) then
+                deferred[stepKey(currentStep,current)] = true
+            end
+            local earliest, firstDeferred
+            for i,step in ipairs(steps) do
+                local key = stepKey(step,i)
+                if deferred[key] then
+                    if not pending(i) then deferred[key] = nil
+                    else
+                        firstDeferred = firstDeferred or i
+                        if not earliest and actionable(i) then earliest = i end
+                    end
+                end
+            end
+            if earliest and earliest<current then
+                for i=earliest+1,current-1 do
+                    if not questPhase(steps[i]) and pending(i) then earliest=nil;break end
+                end
+            end
+            local currentActionable = actionable(current)
+            -- Do not interrupt ongoing objective work or a ready turn-in.
+            -- Return to a newly unlocked phase before beginning another pickup.
+            local manualBarrier = not questPhase(currentStep) and pending(current)
+            if earliest and earliest < current and not manualBarrier
+                and (not currentActionable or currentStep.action == "accept") then
+                self:SetCurrent(earliest,id)
+            elseif firstDeferred and not manualBarrier and not currentActionable
+                and (questPhase(currentStep) or not pending(current)) then
+                local target
+                for i=current+1,#steps do
+                    if not questPhase(steps[i]) and pending(i) then
+                        -- The next authored manual/travel task remains a hard
+                        -- boundary; it is itself the next task, not a bypass.
+                        target = i
+                        break
+                    end
+                    if actionable(i) then target=i;break end
+                end
+                if target then
+                    for i=current,target-1 do
+                        if questPhase(steps[i]) and pending(i) then deferred[stepKey(steps[i],i)] = true end
+                    end
+                    self:SetCurrent(target,id)
+                elseif earliest then self:SetCurrent(earliest,id)
+                elseif not pending(current) then
+                    local canReturn=true
+                    for i=firstDeferred+1,current-1 do
+                        if not questPhase(steps[i]) and pending(i) then canReturn=false;break end
+                    end
+                    if canReturn then self:SetCurrent(firstDeferred,id) end
+                end
+            end
+            saved.deferredLevelSteps = next(deferred) and deferred or nil
         end
     end
     local moved = saved.current ~= previous
@@ -697,6 +914,7 @@ end
 -- completion flags or addon-cached turn-ins. A failed API query aborts the entire
 -- rebuild before any SavedVariables are modified.
 local function liveFlagged(id)
+    if Guides.completionHistory and Guides.completionHistory[id] then return true end
     local methods = {}
     if C_QuestLog and type(C_QuestLog.IsQuestFlaggedCompleted) == "function" then
         methods[#methods+1] = C_QuestLog.IsQuestFlaggedCompleted
@@ -798,6 +1016,7 @@ function Guides:RebuildProgress(id)
     if not saved or #steps == 0 then
         return false, "This guide has no steps. Nothing was changed."
     end
+    self:RefreshCompletionHistory()
     local statuses, unique, matched = {}, 0, 0
     for _, step in ipairs(steps) do
         local id = step.questId
@@ -919,6 +1138,23 @@ function Guides:CurrentStep(id)
     return saved and steps[saved.current], saved and saved.current, #steps
 end
 
+-- Keep the final cursor for saved progress and Prev, but do not present a
+-- verified final step as unfinished work. An earlier unfinished override
+-- remains selectable. Do not silently switch chapters.
+function Guides:IsRouteEnd(id)
+    local guide = self:GetGuide(id)
+    if not guide or guide.adaptive or guide.isProfession then return false end
+    local saved, steps = self:GetProgress(id), self:GetSteps(id)
+    if not saved or #steps == 0 or saved.current ~= #steps then return false end
+    local step = steps[saved.current]
+    if not saved.completed[stepKey(step, saved.current)] then return false end
+    if step.action == "accept" or step.action == "objective" or step.action == "turnin" then
+        return step.questId and satisfied(step, readQuestStatus(step.questId, {}, saved)) or false
+    end
+    local checkpoint = self:Checkpoint(step)
+    return not checkpoint or checkpoint.finished == true or checkpoint.manual == true
+end
+
 -- Place a real Blizzard user waypoint for the displayed step, including
 -- selected side steps. This intentionally does not advance quest progression.
 function Guides:PinCurrent(index)
@@ -933,6 +1169,10 @@ function Guides:PinCurrent(index)
     local steps=self:GetSteps()
     local current=self:CurrentStep()
     local focus=index or navigator.overrideIndex
+    if not focus and self:IsRouteEnd() then return false, "No unfinished current step to pin." end
+    if focus and steps[focus] and saved and saved.completed[stepKey(steps[focus],focus)] then
+        return false, "That step is already complete."
+    end
     local step=focus and steps[focus] or current
     if not step then return false, "No guide objective selected." end
     local ok, status=navigator:SetMapPin(step)

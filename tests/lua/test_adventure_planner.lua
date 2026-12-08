@@ -98,3 +98,11 @@ assert(upcoming[2].questId==1 and upcoming[2].phase=="turnin")
 for _,row in ipairs(upcoming) do assert(row.index==0 and row.action==nil) end
 assert(runtimeGuide.steps[1].questId==5,"upcoming must not change current guide")
 print("AdventurePlanner: upcoming itinerary preserves safe live navigation")
+
+-- A quest that can be accepted early is still too high for a new route.
+local future=step(99,"accept",{level=12,minLevel=8})
+local strict=p:Index({{id="strict",faction="Alliance",zone="Westfall"}},function() return {future} end,"Alliance")
+local strictContext={level=10,free=1,state=function() return {} end}
+assert(p:Plan(strict,strictContext).candidates==0,"Do not recommend quests two levels above the character")
+strictContext.level=12
+assert(p:Plan(strict,strictContext).candidates==1,"New pickup unlocks at the quest level")

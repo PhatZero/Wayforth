@@ -102,7 +102,7 @@ function Planner:Plan(index, context)
                     local key=s.id or r.index
                     if (st.active or (not (saved.skipped or {})[key] and not (saved.completed or {})[key]))
                         and (st.active or (allowedZones(context.zones,r.zone) and not s.optional and gates(s,state,level,saved.completed or {})
-                            and number(s.level) and s.level>=level-4 and s.level<=level+2)) then
+                            and number(s.questLevel or s.level) and (s.questLevel or s.level)>=level-4 and (s.questLevel or s.level)<=level)) then
                         local d=point(s) and context.distance and number(context.distance(s)) or nil
                         local row={questId=id,guideId=r.guideId,index=r.index,zone=r.zone,step=s,
                             phase=phase,distance=d,priority=phase=="turnin" and 1 or phase=="objective" and 2 or 3}
@@ -338,6 +338,8 @@ function Planner:Update(force)
         local db=ns.Modules.Database
         if not force and db and (db:Get("guidePaused")==true or db:Get("autoAdvance")==false) then return false end
         self.dirty=false
+        local guides=ns.Modules.Guides
+        if guides and guides.RefreshCompletionHistory then guides:RefreshCompletionHistory() end
         local cfg=self:Settings()
         local routes=ns.Modules.SmartRoutes
         local space=ns.Modules.QuestLogSpace

@@ -89,13 +89,17 @@ function Center:Model(args)
     end
     local zone=args.zone or current.zone or "Leveling Route"
     add("heading",zone..(args.band and "  |  "..args.band or ""))
-    if args.travel then
+    if args.routeEnded then
+        add("notice","End of route","The last step is already complete. Choose the next chapter if available, or review remaining work.")
+    elseif args.travel then
         add("travel",args.travel.text or "Follow travel instructions")
     elseif args.crossZone then
         add("travel","Travel to "..zone,"Use the in-game map and available transport.")
     end
     if args.blocked then add("notice",args.blocked) end
-    if args.recovery then
+    if args.routeEnded then
+        -- No completed NPC visit, quest instruction or travel target.
+    elseif args.recovery then
         add("notice","Quest chain needs review",args.recovery)
     else
     if (current.action=="accept" or current.action=="turnin") and str(current.hub) then
@@ -183,6 +187,7 @@ function Center:Collect(tracker)
     if not s then return {{kind="notice",title="Choose a guide from the Guide Library."}} end
     local steps=guides:GetSteps()
     local saved=guides:GetProgress() or {}
+    local routeEnded=guides.IsRouteEnd and guides:IsRouteEnd() and (not tracker.displayStep or index==saved.current)
     local source=(g.adaptive and s.adventureSourceGuide and guides:GetGuide(s.adventureSourceGuide)) or g
     local low,high=source and source.levelMin,source and source.levelMax
     local band=low and high and ("Levels "..low.."-"..high) or nil
@@ -212,7 +217,7 @@ function Center:Collect(tracker)
     local concurrent=not g.adaptive and not recovery and not leg and guides.ConcurrentSnapshot and guides:ConcurrentSnapshot(index) or {}
     return self:Model({current=s,index=index,steps=steps,zone=s.zone or source.zone or g.title,band=band,
         travel=leg,crossZone=not recovery and not g.isDungeon and map and type(s.mapId)=="number" and map~=s.mapId,
-        blocked=blocked,upcoming=upcoming,active=log or {},logUnknown=log==nil,routeIDs=routeIDs,
+        routeEnded=routeEnded,blocked=not routeEnded and blocked,upcoming=upcoming,active=log or {},logUnknown=log==nil,routeIDs=routeIDs,
         snapshot=snapshot,parallel=parallel,concurrent=concurrent,adaptive=g.adaptive,saved=saved,recovery=recovery,
         otherExpanded=self.otherExpanded==true,toggleOther=function() self.otherExpanded=not self.otherExpanded;self.layoutKey=nil;self:Render(tracker) end,
         checkpoint=not recovery and s.checkpoint and guides.Checkpoint and guides:Checkpoint(s)})

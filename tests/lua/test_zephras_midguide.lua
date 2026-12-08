@@ -72,6 +72,10 @@ assert(routes:Recalculate() == true and state.current == stepIndex1)
 -- After turning in the prerequisite, the correct quest giver is next.
 accepted[92881] = nil
 turnedIn[92881] = true
+local blockedIndex,blockedReason = routes:Preview(id, "recommended")
+assert(not blockedIndex and blockedReason:find("level 11",1,true),
+    "Level 10 cannot be recommended the level 11 Turncoat pickup")
+level = 11
 stepIndex1 = routes:Preview(id, "recommended")
 assert(stepIndex1 == stepIndex("turncoat-92643-accept"),
     "After prerequisite turn-in, show the Turncoat pickup")

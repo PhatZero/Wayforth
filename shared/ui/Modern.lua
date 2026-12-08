@@ -373,7 +373,7 @@ function UI:LibraryCard(prefix, id, x, y, width)
     self:Art(prefix.."art", zephras and 1 or 2, x+5, y+5, 45, 43)
     self:Label(prefix.."title", guide.title or guide.zone or "Guide",
         x+61, y+7, width-253, 13, theme.ivory)
-    local meta = tostring(guide.continent or "Starter Zones")
+    local meta = tostring((guides.Continent and guides:Continent(guide)) or guide.continent or "Starter Zones")
     if guide.levelMin then
         meta = meta .. (guide.levelRangeEstimate and "  |  Est. levels " or "  |  Levels ") .. guide.levelMin .. "-" .. (guide.levelMax or "?")
     end
@@ -416,51 +416,129 @@ function UI:FavoriteIds()
     table.sort(result)
     return result
 end
+-- Category tiles remain on the dashboard. The selection page uses dependent
+-- filters over the actual canonical guide inventory, not fabricated ranges.
+function UI:LibraryInventory()
+    local view=self.guideView or "leveling"
+    local list=ns.Modules.SmartRoutes:ListGuides(view=="professions" and "professions" or view=="all" and "all" or nil)
+    local result={}
+    for _,guide in ipairs(list) do
+        if not guide.adaptive and guide.id~="first-steps" and
+            (view=="all" or view=="professions" and guide.isProfession
+                or view=="dungeons" and guide.isDungeon
+                or view~="all" and view~="professions" and view~="dungeons" and not guide.isDungeon and not guide.isProfession) then
+            result[#result+1]=guide
+        end
+    end
+    return result
+end
+local function regionOf(g)
+    local guides=ns.Modules.Guides
+    return (guides.Continent and guides:Continent(g)) or g.continent or (g.isProfession and "Professions" or "Other")
+end
+local function bandOf(g)
+    if g.levelMin and g.levelMax then return tostring(g.levelMin).."-"..tostring(g.levelMax) end
+    return "Unspecified"
+end
+function UI:LibraryChoices(field)
+    local items,seen={},{}
+    for _,guide in ipairs(self:LibraryInventory()) do
+        local region,zone=regionOf(guide),guide.zone or guide.title
+        if (field=="continent" or not self.libraryContinent or self.libraryContinent==region)
+            and (field~="range" or not self.libraryZone or self.libraryZone==zone) then
+            local val=field=="continent" and region or field=="zone" and zone or bandOf(guide)
+            if val and not seen[val] then items[#items+1]={value=val,label=val};seen[val]=true end
+        end
+    end
+    table.sort(items,function(a,b)
+        if field=="range" then
+            local al,bl=tonumber(a.value:match("^%d+")) or 999,tonumber(b.value:match("^%d+")) or 999
+            if al~=bl then return al<bl end
+            local ah,bh=tonumber(a.value:match("%-(%d+)$")) or 999,tonumber(b.value:match("%-(%d+)$")) or 999
+            if ah~=bh then return ah<bh end
+        end
+        return a.label<b.label
+    end)
+    table.insert(items,1,{label=field=="continent" and "All continents" or field=="zone" and "All zones" or "All level ranges"})
+    return items
+end
+function UI:SetLibraryFilter(field,option)
+    if field=="continent" then self.libraryContinent=option;self.libraryZone=nil;self.libraryRange=nil
+    elseif field=="zone" then self.libraryZone=option;self.libraryRange=nil
+    elseif field=="range" then self.libraryRange=option end
+    self.libraryMenu=nil;self.guidePage=1
+end
+function UI:OpenLibrary(view)
+    self.guideView=view or "leveling"
+    self.libraryContinent,self.libraryZone,self.libraryRange=nil,nil,nil
+    self.libraryMenu,self.guideQuery=nil,nil
+    if self.searchBox and self.searchBox.SetText then self.searchBox:SetText("") end
+    self.guidePage=1
+    self:ShowTab("Guide Library")
+end
 function UI:FilterGuides()
-    local result, view = {}, self.guideView or "near"
-	local list = ns.Modules.SmartRoutes:ListGuides(view == "professions" and "professions" or view == "all" and "all" or nil)
-    local level = UnitLevel and UnitLevel("player") or 1
-    local search = (self.guideQuery or ""):lower()
-    for _, guide in ipairs(list) do
-        local region = guide.continent or ""
-        local name = ((guide.title or "") .. " " .. (guide.zone or "") .. " " .. region):lower()
-        local accept = view == "all"
-            or view == "dungeons" and guide.isDungeon
-            or view == "near" and not guide.isDungeon and not guide.isProfession and guide.levelMin and guide.levelMax and level >= guide.levelMin - 2 and level <= guide.levelMax + 2
-            or view == "professions" and guide.isProfession
-            or view == "starters" and not guide.isDungeon and (region == "Starter Zones"
-                or ((guide.levelMin or 1) <= 5 and (guide.levelMax or 999) <= 15))
-            or view == "kalimdor" and not guide.isDungeon and region == "Kalimdor"
-            or view == "eastern" and not guide.isDungeon and region == "Eastern Kingdoms"
-        if (accept or (view == "near" and not guide.levelMin and not guide.isProfession and not guide.isDungeon)) and (search == "" or name:find(search, 1, true)) then
-            result[#result + 1] = guide
-        end
+    local result={}
+    local search=(self.guideQuery or ""):lower()
+    for _,guide in ipairs(self:LibraryInventory()) do
+        local region,zone,band=regionOf(guide),guide.zone or guide.title,bandOf(guide)
+        local name=((guide.title or "").." "..(zone or "").." "..region.." "..band):lower()
+        if (not self.libraryContinent or self.libraryContinent==region)
+            and (not self.libraryZone or self.libraryZone==zone)
+            and (not self.libraryRange or self.libraryRange==band)
+            and (search=="" or name:find(search,1,true)) then result[#result+1]=guide end
     end
-    if view == "near" and #result == 0 and search == "" then
-        self.guideView = "all"
-        return self:FilterGuides()
-    end
-    table.sort(result, function(a,b)
-        local active = ns.char and ns.char.activeGuide
-        if a.id == b.id then return false end
-        if a.id == active then return true end
-        if b.id == active then return false end
-        if a.adaptive~=b.adaptive and (a.adaptive or b.adaptive) then return a.adaptive==true end
-        local amin, bmin = a.levelMin or 1, b.levelMin or 1
-        local amax, bmax = a.levelMax or amin, b.levelMax or bmin
-        if view == "near" then
-            local ad = level < amin and amin-level or level > amax and level-amax or 0
-            local bd = level < bmin and bmin-level or level > bmax and level-bmax or 0
-            if ad ~= bd then return ad < bd end
-        end
-        if amin ~= bmin then return amin < bmin end
-        local left = (a.continent or "") .. (a.zone or a.title or "")
-        local right = (b.continent or "") .. (b.zone or b.title or "")
-        return left < right
+    table.sort(result,function(a,b)
+        local ar,br=regionOf(a),regionOf(b)
+        if ar~=br then return ar<br end
+        local az,bz=a.zone or a.title or "",b.zone or b.title or ""
+        if az~=bz then return az<bz end
+        local al,bl=a.levelMin or 0,b.levelMin or 0
+        if al~=bl then return al<bl end
+        local ah,bh=a.levelMax or 0,b.levelMax or 0
+        if ah~=bh then return ah<bh end
+        return a.id<b.id
     end)
     return result
 end
+function UI:LibraryDropdowns(width)
+    local w=math.floor((width-26)/3)
+    local fields={{"continent","Continent",self.libraryContinent or "All continents"},
+        {"zone","Zone",self.libraryZone or "All zones"},{"range","Level range",self.libraryRange or "All level ranges"}}
+    for i,field in ipairs(fields) do
+        local key=field[1]
+        local x=7+(i-1)*(w+6)
+        self:Label("libraryLabel"..i,field[2],x,55,w,10,theme.muted)
+        self:Button("libraryDrop"..i,field[3].."  v",x,70,w,29,function()
+            if UI.libraryMenu==key then UI.libraryMenu=nil else UI.libraryMenu=key end
+            UI.libraryMenuPage=1;UI:Refresh()
+        end)
+    end
+    if not self.libraryMenu then return false end
+    local key=self.libraryMenu
+    local choices=self:LibraryChoices(key)
+    local menuW=math.floor((width-28)/2)
+    local perPage=math.max(4,math.min(18,math.floor(((self.page:GetHeight() or 430)-167)/31)*2))
+    local pages=math.max(1,math.ceil(#choices/perPage))
+    self.libraryMenuPage=math.max(1,math.min(pages,self.libraryMenuPage or 1))
+    self:Label("libraryMenuTitle","Select "..key,8,110,width-16,13,theme.gold)
+    for i=1,perPage do
+        local option=choices[(self.libraryMenuPage-1)*perPage+i]
+        if option then
+            local val=option.value
+            self:Button("libraryOption"..i,option.label,8+((i-1)%2)*(menuW+8),
+                133+math.floor((i-1)/2)*31,menuW,28,function()
+                    UI:SetLibraryFilter(key,val);UI:Refresh()
+                end)
+        end
+    end
+    local y=(self.page:GetHeight() or 430)-33
+    if self.libraryMenuPage>1 then self:Button("libraryMenuPrev","< Previous",8,y,110,27,function() UI.libraryMenuPage=UI.libraryMenuPage-1;UI:Refresh() end) end
+    if self.libraryMenuPage<pages then self:Button("libraryMenuNext","Next >",width-118,y,110,27,function() UI.libraryMenuPage=UI.libraryMenuPage+1;UI:Refresh() end) end
+    self:Button("libraryMenuCancel","Close",math.floor((width-100)/2),y,100,27,function() UI.libraryMenu=nil;UI:Refresh() end)
+    return true
+end
 function UI:ShowTab(tab)
+    if self.currentTab~=tab then self.libraryMenu=nil end
     self.currentTab = tab or "Dashboard"
     if value("rememberTab", true) then db:Set("lastTab", self.currentTab) end
     self:Refresh()
@@ -728,9 +806,9 @@ function UI:Refresh()
 
         self:Label("catHeading", "Guide Categories", 6, 255, width - 160, 16, theme.gold)
         self:Button("browseAll", "Browse all guides  >", width - 175, 248, 166, 29,
-            function() UI.guideView="all"; UI:ShowTab("Guide Library") end)
+            function() UI:OpenLibrary("all") end)
         self:Button("browseDungeons", "Dungeon Guides", width - 348, 248, 164, 29,
-            function() UI.guideView="dungeons"; UI.guidePage=1; UI:ShowTab("Guide Library") end)
+            function() UI:OpenLibrary("dungeons") end)
         local tileGap = 7
         local tileW = (width - tileGap * #CATEGORIES) / #CATEGORIES
         local texts = {
@@ -745,7 +823,7 @@ function UI:Refresh()
             self:ArtShade("catShade" .. i, x + 1, 343, tileW - 2, 54)
             self:Label("catTitle" .. i, entry.title, x + 10, 349, tileW - 20, 14, theme.ivory)
             self:Label("catDesc" .. i, texts[i], x + 10, 374, tileW - 20, 10, theme.muted)
-            self:Hit("category" .. i, x, 287, tileW, 111, function() UI:ShowTab(entry.tab) end)
+            self:Hit("category" .. i, x, 287, tileW, 111, function() if entry.tab=="Guide Library" then UI:OpenLibrary("leveling") else UI:ShowTab(entry.tab) end end)
         end
 
         local pageHeight=self.page:GetHeight() or 520
@@ -775,26 +853,29 @@ function UI:Refresh()
             or tab=="Favorites" and "Saved routes for this character."
             or "Your recently opened routes, newest first."
         self:Title(tab,subtitle,width)
-        local filters={
-            {"Near Level","near"},{"Starters","starters"},
-            {"Kalimdor","kalimdor"},{"Eastern","eastern"},{"All Zones","all"},{"Skills","professions"},{"Dungeons","dungeons"}
-        }
         if tab=="Guide Library" then
-            local filterW=math.floor((width-32)/#filters)
-            for i,option in ipairs(filters) do
-                local x=6+(i-1)*(filterW+5)
-                self:Button("filter"..i,option[1],x,62,filterW,31,function()
-                    UI.guideView=option[2];UI.guidePage=1;UI:Refresh()
-                end)
-                if (self.guideView or "near")==option[2] then
-                    local accent=self:Surface("activeFilter"..i,x+2,62,filterW-4,2)
-                    accent:SetColorTexture(unpack(theme.teal))
+            if self:LibraryDropdowns(width) then return end
+            local view=self.guideView or "leveling"
+            local recommendation=guides.StartingRecommendation and guides:StartingRecommendation()
+            local full=safeGuide("wayforth-adventure")
+            if view~="dungeons" and view~="professions" then
+                if recommendation and recommendation.continent then
+                    local who=table.concat({recommendation.race or "",recommendation.class or ""}," ")
+                    self:Label("libraryRecommendation",who.." | Start: "..tostring(recommendation.zone or "").." / "..recommendation.continent,8,105,width-16,11,theme.teal)
+                end
+                if full then self:Button("libraryFullRoute","Leveling Route (1-60)",8,126,math.floor((width-24)/2),29,function()
+                    UI.selectedGuideId=full.id;UI.adventureZones=nil;UI:ShowTab("Guide Details")
+                end,true) end
+                if recommendation and recommendation.guideId then
+                    self:Button("libraryRecommended","Recommended guide",math.floor(width/2)+4,126,math.floor((width-24)/2),29,function()
+                        UI.selectedGuideId=recommendation.guideId;UI:ShowTab("Guide Details")
+                    end)
                 end
             end
             if self.searchBox then
-                self:Label("searchLabel","Search guides",8,110,100,11,theme.muted)
+                self:Label("searchLabel","Search guides",8,170,100,11,theme.muted)
                 self.searchBox:ClearAllPoints()
-                self.searchBox:SetPoint("TOPLEFT",self.page,"TOPLEFT",116,-102)
+                self.searchBox:SetPoint("TOPLEFT",self.page,"TOPLEFT",116,-162)
                 self.searchBox:SetWidth(width-125)
                 self.searchBox:Show()
             end
@@ -807,14 +888,14 @@ function UI:Refresh()
         else
             for _,guide in ipairs(self:FilterGuides()) do ids[#ids+1]=guide.id end
         end
-        local firstY=tab=="Guide Library" and 164 or 94
+        local firstY=tab=="Guide Library" and 222 or 94
         local pageHeight=math.max(430,self.page:GetHeight() or 520)
         local pagerY=pageHeight-39
-        local perPage=math.max(3,math.min(8,math.floor((pagerY-firstY-53)/58)+1))
+        local perPage=math.max(1,math.min(8,math.floor((pagerY-firstY-53)/58)+1))
         local pages=math.max(1,math.ceil(#ids/perPage))
         self.guidePage=math.max(1,math.min(self.guidePage or 1,pages))
         self:Label("guideCount",tostring(#ids).." guides  |  Page "..self.guidePage.." of "..pages,
-            7,tab=="Guide Library" and 142 or 69,width-14,11,theme.muted)
+            7,tab=="Guide Library" and 201 or 69,width-14,11,theme.muted)
         for i=1,perPage do
             local id=ids[(self.guidePage-1)*perPage+i]
             if id then self:LibraryCard("library"..i,id,7,firstY+(i-1)*58,width-14) end
@@ -824,7 +905,7 @@ function UI:Refresh()
             self:Label("emptyGuides",
                 tab=="Favorites" and "No favorites yet. Select + Fav beside a guide."
                 or tab=="Recently Used" and "Your selected guides will appear here."
-                or "No matches. Try All Zones or another search.",
+                or "No matches. Clear a dropdown filter or try another search.",
                 24,firstY+30,width-44,12,theme.muted)
         end
         if self.guidePage>1 then
@@ -928,7 +1009,7 @@ function UI:Refresh()
                 UI:Refresh()
             end,true)
         self:Button("browseProfessionGuides","Browse Profession Guides",14+buttonW,actionY,buttonW,35,function()
-            UI.guideView="professions";UI.guidePage=1;UI:ShowTab("Guide Library")
+            UI:OpenLibrary("professions")
         end)
         self:Label("professionDataNote","Recipe colors, exact materials, rank access and trainer requirements vary by character and learned recipes. Confirm each in the live profession window.",
             9,actionY-28,width-18,10,theme.muted)
@@ -1003,7 +1084,7 @@ function UI:Refresh()
             if saved and saved.skipped and saved.skipped[key] then skipped = skipped + 1 end
         end
         local progress = #steps > 0 and math.floor(100 * completed / #steps + 0.5) or 0
-        local location = tostring(selected.continent or "Starter Zones")
+        local location = tostring((guides.Continent and guides:Continent(selected)) or selected.continent or "Starter Zones")
         local dungeon=selected.isDungeon and ns.Modules.DungeonGuides
         local band = selected.levelMin and
             ((selected.levelRangeEstimate and "Estimated Levels " or "Levels ") .. tostring(selected.levelMin) .. "-" .. tostring(selected.levelMax or "?")) or "All Levels"

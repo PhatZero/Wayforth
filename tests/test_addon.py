@@ -96,8 +96,11 @@ class AddonFoundationTests(unittest.TestCase):
         self.assertIn('self:Hit(prefix.."open"', modern)
         self.assertIn('UI:ShowTab("Guide Details")', modern)
         self.assertIn('guides:ToggleFavorite(id)', modern)
-        self.assertIn('guide.levelMax or 999) <= 15', modern)
-        self.assertIn('local perPage=math.max(3,math.min(8', modern)
+        # Dependent filters now use the actual catalog rather than a hard-coded starter cutoff.
+        self.assertIn('function UI:LibraryChoices(field)', modern)
+        self.assertIn('function UI:LibraryDropdowns(width)', modern)
+        self.assertIn('self.libraryRange==band', modern)
+        self.assertIn('local perPage=math.max(1,math.min(8', modern)
         self.assertIn('if self.guidePage>1 then', modern)
         self.assertIn('if self.guidePage<pages then', modern)
         # Don't create a third main window to browse guides.
