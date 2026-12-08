@@ -681,6 +681,99 @@ function Guides:Sync(id, catchUp)
     -- Recovery may select another already-completed step. Revalidate before
     -- exposing it as the new navigation target.
     advanceCompleted()
+    -- A generated chapter is grouped into pickup/work/turn-in phases. A
+    -- minimum-level gate on one pickup must not strand other available work.
+    -- Preserve the authored keys of bypassed phases separately from completion
+    -- and explicit player skips. Never cross an unfinished manual checkpoint.
+    if selected and selected.generatedChapter and (catchUp or automatic)
+        and not saved.awaitingQuestMatch then
+        local routes = ns.Modules.SmartRoutes
+        local level = type(UnitLevel) == "function" and UnitLevel("player")
+        if routes and routes.BlockedReason and type(level) == "number" then
+            local function questPhase(step)
+                return step and type(step.questId) == "number"
+                    and (step.action == "accept" or step.action == "objective" or step.action == "turnin")
+            end
+            local function pending(i)
+                local step = steps[i]
+                local key = stepKey(step,i)
+                if saved.skipped[key] then return false end
+                if questPhase(step) then
+                    return not satisfied(step, readQuestStatus(step.questId,cache,saved))
+                end
+                return not saved.completed[key]
+            end
+            local function actionable(i)
+                local step = steps[i]
+                if not questPhase(step) or not pending(i) then return false end
+                local status = readQuestStatus(step.questId,cache,saved)
+                if step.action == "accept" then
+                    if status.active or status.turnedIn then return false end
+                elseif not status.active or (step.action == "turnin" and not status.ready)
+                    or (step.action == "objective" and status.ready) then return false end
+                return not routes:BlockedReason(step,steps) and not self:ConditionReason(step,selected.id)
+            end
+            local function levelLocked(step)
+                if not questPhase(step) or readQuestStatus(step.questId,cache,saved).active then return false end
+                local minimum = step.minLevel
+                for _,candidate in ipairs(steps) do
+                    if candidate.questId == step.questId and candidate.action == "accept" then
+                        minimum = candidate.minLevel or minimum
+                        break
+                    end
+                end
+                if step.condition and type(step.condition.minLevel) == "number" then
+                    minimum = math.max(type(minimum) == "number" and minimum or 0,step.condition.minLevel)
+                end
+                return type(minimum) == "number" and level < minimum
+            end
+            local deferred = type(saved.deferredLevelSteps) == "table" and saved.deferredLevelSteps or {}
+            local current = saved.current
+            local currentStep = steps[current]
+            if questPhase(currentStep) and pending(current) and levelLocked(currentStep) then
+                deferred[stepKey(currentStep,current)] = true
+            end
+            local earliest, firstDeferred
+            for i,step in ipairs(steps) do
+                local key = stepKey(step,i)
+                if deferred[key] then
+                    if not pending(i) then deferred[key] = nil
+                    else
+                        firstDeferred = firstDeferred or i
+                        if not earliest and actionable(i) then earliest = i end
+                    end
+                end
+            end
+            local currentActionable = actionable(current)
+            -- Do not interrupt ongoing objective work or a ready turn-in.
+            -- Return to a newly unlocked phase before beginning another pickup.
+            local manualBarrier = not questPhase(currentStep) and pending(current)
+            if earliest and earliest < current and not manualBarrier
+                and (not currentActionable or currentStep.action == "accept") then
+                self:SetCurrent(earliest,id)
+            elseif firstDeferred and not manualBarrier and not currentActionable
+                and (questPhase(currentStep) or not pending(current)) then
+                local target
+                for i=current+1,#steps do
+                    if not questPhase(steps[i]) and pending(i) then
+                        -- The next authored manual/travel task remains a hard
+                        -- boundary; it is itself the next task, not a bypass.
+                        target = i
+                        break
+                    end
+                    if actionable(i) then target=i;break end
+                end
+                if target then
+                    for i=current,target-1 do
+                        if questPhase(steps[i]) and pending(i) then deferred[stepKey(steps[i],i)] = true end
+                    end
+                    self:SetCurrent(target,id)
+                elseif earliest then self:SetCurrent(earliest,id)
+                elseif not pending(current) then self:SetCurrent(firstDeferred,id) end
+            end
+            saved.deferredLevelSteps = next(deferred) and deferred or nil
+        end
+    end
     local moved = saved.current ~= previous
     local changed = newCompletions > 0 or moved
     local report

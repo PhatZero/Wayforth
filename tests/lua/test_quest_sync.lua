@@ -121,3 +121,59 @@ assert(not guides:IsRouteEnd(), "a new repeatable run is not already complete")
 assert(not state.completed.finish)
 last.action,last.questId="manual",nil
 print("WayForth quest sync regression tests passed")
+
+-- Regression #110: a generated pickup block must not prevent doing
+-- already accepted, level-appropriate quest objectives.
+local ns2={Modules={},state={},char={activeGuide="dun-morogh-test",guideProgress={}},starterGuides={{
+    id="dun-morogh-test",title="1-5 Dun Morogh",generatedChapter=true,steps={
+        {id="outfit-accept",action="accept",questId=179,minLevel=1},
+        {id="boar-accept",action="accept",questId=183,minLevel=1},
+        {id="refugee-accept",action="accept",questId=3361,minLevel=3},
+        {id="troll-accept",action="accept",questId=182,minLevel=4},
+        {id="outfit-work",action="objective",questId=179},
+        {id="boar-work",action="objective",questId=183},
+        {id="refugee-work",action="objective",questId=3361},
+        {id="outfit-turnin",action="turnin",questId=179},
+        {id="manual",action="manual"},
+        {id="troll-work",action="objective",questId=182},
+    }
+}}}
+function ns2:RegisterModule(name,module) self.Modules[name]=module end
+local lvl=1
+local log={[179]=true,[183]=true}
+local done={}
+local ready2={}
+UnitLevel=function() return lvl end
+C_QuestLog={
+    IsQuestFlaggedCompleted=function(id) return done[id]==true end,
+    IsOnQuest=function(id) return log[id]==true end,
+    ReadyForTurnIn=function(id) return ready2[id]==true end,
+}
+ns2.Modules.Database={Get=function(_,k) return k=="simpleStepReader" and true or nil end}
+assert(loadfile("shared/core/Guides.lua"))("WayForth",ns2)
+assert(loadfile("shared/core/SmartRoutes.lua"))("WayForth",ns2)
+local gm=ns2.Modules.Guides
+local progress=gm:GetProgress()
+assert(gm:Sync() and progress.current==5,"Level 1 should work on Dwarven Outfitters rather than gated pickups")
+assert(progress.deferredLevelSteps["refugee-accept"] and progress.deferredLevelSteps["troll-accept"])
+assert(not progress.completed["refugee-accept"] and not progress.skipped["refugee-accept"])
+gm:Sync()
+assert(progress.current==5,"Repeated sync should not interrupt an active objective")
+lvl=3
+gm:Sync()
+assert(progress.current==5,"Level-up does not interrupt live objective")
+ready2[179]=true
+ready2[183]=true
+gm:Sync()
+assert(progress.current==3,"Newly unlocked refugee pickup returns to route once active work is complete")
+assert(not progress.completed["refugee-accept"])
+log[3361]=true
+gm:Sync()
+assert(progress.completed["refugee-accept"] and progress.current==7,"Deferred quest returns to its live objective")
+ready2[3361]=true
+gm:Sync()
+assert(progress.current==8,"Ready turn-in is actionable")
+log[179]=nil;done[179]=true;ready2[179]=nil
+gm:Sync()
+assert(progress.current==9 and not progress.completed.manual,"Manual checkpoint cannot be bypassed")
+print("Level-gated chapter deferral regression passed")
