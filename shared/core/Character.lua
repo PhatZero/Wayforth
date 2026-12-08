@@ -64,8 +64,12 @@ function Character:Capture()
     if not ns.char then return end
     local snapshot = ns.char.snapshot
     local first, surname, display = self:ReadNames()
-    local class = safely(UnitClass, "player")
-    local race = safely(UnitRace, "player")
+    local class, classToken, race, raceToken
+    if type(UnitClass)=="function" then local ok,a,b=pcall(UnitClass,"player");if ok then class,classToken=a,b end end
+    if type(UnitRace)=="function" then local ok,a,b=pcall(UnitRace,"player");if ok then race,raceToken=a,b end end
+    snapshot.classToken=type(classToken)=="string" and classToken or snapshot.classToken
+    snapshot.raceToken=type(raceToken)=="string" and raceToken or snapshot.raceToken
+    snapshot.faction=safely(UnitFactionGroup,"player") or snapshot.faction
     -- Keep the legacy first-name field for save compatibility.
     snapshot.name = first
     snapshot.firstName = first

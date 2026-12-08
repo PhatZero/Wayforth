@@ -5,7 +5,7 @@ ns:RegisterModule("Guides", Guides)
 local byId = {}
 for _, guide in ipairs(ns.starterGuides or {}) do
     if ns.Modules.QuestLocations then ns.Modules.QuestLocations:Prepare(guide) end
-    byId[guide.id] = guide
+    if guide.id ~= "first-steps" then byId[guide.id] = guide end
 end
 
 function Guides:RegisterAdaptive(guide)
@@ -19,16 +19,63 @@ local function progressStore()
     return ns.char.guideProgress
 end
 
-local function defaultGuide()
-    if type(UnitRace) == "function" and type(UnitFactionGroup) == "function" then
-        local _, token = UnitRace("player")
-        if tostring(token or ""):lower():find("skyborne", 1, true) then
-            local faction = UnitFactionGroup("player")
-            if faction == "Alliance" then return "zephras-alliance" end
-            if faction == "Horde" then return "zephras-horde" end
+-- Native starter geography comes from race; class controls eligible steps.
+local native = {
+    HUMAN={"Eastern Kingdoms","Elwynn Forest"}, DWARF={"Eastern Kingdoms","Dun Morogh"},
+    GNOME={"Eastern Kingdoms","Dun Morogh"}, NIGHTELF={"Kalimdor","Teldrassil"},
+    ORC={"Kalimdor","Durotar"}, TROLL={"Kalimdor","Durotar"},
+    TAUREN={"Kalimdor","Mulgore"}, UNDEAD={"Eastern Kingdoms","Tirisfal Glades"},
+    SCOURGE={"Eastern Kingdoms","Tirisfal Glades"},
+}
+local zoneContinent={
+    ["Elwynn Forest"]="Eastern Kingdoms",["Dun Morogh"]="Eastern Kingdoms",
+    ["Tirisfal Glades"]="Eastern Kingdoms",["Teldrassil"]="Kalimdor",
+    ["Durotar"]="Kalimdor",["Mulgore"]="Kalimdor",["Zephras Isle"]="Starter Islands",
+}
+function Guides:Continent(guide)
+    return guide and (zoneContinent[guide.zone] or guide.continent) or nil
+end
+function Guides:StartingRecommendation()
+    local race,token,class,classToken
+    if type(UnitRace)=="function" then race,token=UnitRace("player") end
+    if type(UnitClass)=="function" then class,classToken=UnitClass("player") end
+    token=tostring(token or race or ""):upper():gsub("[^%w]","")
+    local faction=type(UnitFactionGroup)=="function" and UnitFactionGroup("player")
+    local level=type(UnitLevel)=="function" and UnitLevel("player") or 1
+    if type(level)~="number" or level<1 then level=1 end
+    local home=native[token]
+    local sky=token:find("SKYBORNE",1,true)~=nil
+    if sky then
+        home={faction=="Alliance" and "Eastern Kingdoms" or faction=="Horde" and "Kalimdor" or "Starter Islands",
+            "Zephras Isle"}
+    end
+    local result={race=race,class=class,classToken=classToken,faction=faction,level=level,
+        continent=home and home[1],zone=home and home[2]}
+    local best,bestScore
+    local currentZone=type(GetRealZoneText)=="function" and GetRealZoneText()
+        or type(GetZoneText)=="function" and GetZoneText()
+    for _,guide in pairs(byId) do
+        if not guide.isProfession and not guide.isDungeon and not guide.isOptional and not guide.adaptive
+            and (not guide.faction or not faction or guide.faction==faction)
+            and (not guide.class or guide.class==classToken)
+            and (guide.zone~="Zephras Isle" or sky)
+            and #self:GetSteps(guide.id)>0 then
+            local lo,hi=guide.levelMin or 1,guide.levelMax or 60
+            local distance=level<lo and lo-level or level>hi and level-hi or 0
+            local score=distance*100
+            if home and guide.zone==home[2] and level<=13 then score=score-35 end
+            if level>10 and guide.zone==currentZone then score=score-25 end
+            if home and self:Continent(guide)==home[1] then score=score-5 end
+            if guide.generatedChapter then score=score-2 end
+            if not best or score<bestScore or score==bestScore and guide.id<best.id then
+                best,bestScore=guide,score
+            end
         end
     end
-    return "first-steps"
+    if best then result.guideId=best.id;result.guideZone=best.zone;result.guideContinent=self:Continent(best) end
+    if not result.continent then result.continent=result.guideContinent end
+    if not result.zone then result.zone=result.guideZone end
+    return result
 end
 
 local function stepKey(step, index)
@@ -36,8 +83,30 @@ local function stepKey(step, index)
 end
 
 function Guides:GetGuide(id)
-    local active = id or (ns.char and ns.char.activeGuide) or defaultGuide()
-    return byId[active] or byId["first-steps"]
+    if id then return byId[id] end
+    local active=ns.char and ns.char.activeGuide
+    if active and byId[active] then return byId[active] end
+    local recommendation=self:StartingRecommendation()
+    local fallback=byId[recommendation.guideId or ""] or byId["wayforth-adventure"]
+    if not fallback then
+        for _,guide in ipairs(ns.starterGuides or {}) do
+            if byId[guide.id]==guide then fallback=guide;break end
+        end
+    end
+    if fallback and ns.char then ns.char.activeGuide=fallback.id end
+    return fallback
+end
+
+function Guides:MigrateRetiredGuide()
+    if not ns.char then return end
+    if ns.char.favorites then ns.char.favorites["first-steps"]=nil end
+    for _,field in ipairs({"recentGuides","trackerOpenTabs"}) do
+        local entries=ns.char[field]
+        if type(entries)=="table" then
+            for i=#entries,1,-1 do if entries[i]=="first-steps" then table.remove(entries,i) end end
+        end
+    end
+    if ns.char.activeGuide=="first-steps" or not ns.char.activeGuide then self:GetGuide() end
 end
 
 function Guides:List(kind)
@@ -688,7 +757,7 @@ function Guides:Sync(id, catchUp)
     -- minimum-level gate on one pickup must not strand other available work.
     -- Preserve the authored keys of bypassed phases separately from completion
     -- and explicit player skips. Never cross an unfinished manual checkpoint.
-    if selected and (selected.generatedChapter or selected.routeCircuits) and (catchUp or automatic)
+    if selected and (selected.generatedChapter or selected.routeCircuits or (selected.levelMin and selected.zone and not selected.isDungeon and not selected.isProfession)) and (catchUp or automatic)
         and not saved.awaitingQuestMatch then
         local routes = ns.Modules.SmartRoutes
         local level = type(UnitLevel) == "function" and UnitLevel("player")
@@ -738,6 +807,11 @@ function Guides:Sync(id, catchUp)
                     end
                 end
             end
+            if earliest and earliest<current then
+                for i=earliest+1,current-1 do
+                    if not questPhase(steps[i]) and pending(i) then earliest=nil;break end
+                end
+            end
             local currentActionable = actionable(current)
             -- Do not interrupt ongoing objective work or a ready turn-in.
             -- Return to a newly unlocked phase before beginning another pickup.
@@ -763,7 +837,13 @@ function Guides:Sync(id, catchUp)
                     end
                     self:SetCurrent(target,id)
                 elseif earliest then self:SetCurrent(earliest,id)
-                elseif not pending(current) then self:SetCurrent(firstDeferred,id) end
+                elseif not pending(current) then
+                    local canReturn=true
+                    for i=firstDeferred+1,current-1 do
+                        if not questPhase(steps[i]) and pending(i) then canReturn=false;break end
+                    end
+                    if canReturn then self:SetCurrent(firstDeferred,id) end
+                end
             end
             saved.deferredLevelSteps = next(deferred) and deferred or nil
         end

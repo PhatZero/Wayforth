@@ -29,6 +29,7 @@ local function dispatch(event, ...)
         ns.state.loggedIn = true
         invoke("Character", "Capture")
         invoke("AdventurePlanner", "Prepare")
+        invoke("Guides", "MigrateRetiredGuide")
         ns:Call("AdventurePlanner","SampleXP",true)
         invoke("Guides", "GetProgress")
         invoke("ProfessionGuides", "Initialize")

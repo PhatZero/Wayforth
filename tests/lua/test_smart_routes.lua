@@ -28,7 +28,9 @@ assert(loadfile("shared/core/Guides.lua"))("WayForth",ns)
 assert(loadfile("shared/core/SmartRoutes.lua"))("WayForth",ns)
 assert(loadfile("shared/core/QuestAudit.lua"))("WayForth",ns)
 local g, routes, audit = ns.Modules.Guides, ns.Modules.SmartRoutes, ns.Modules.QuestAudit
-assert(#routes:ListGuides() == 4, "Tutorial and three Alliance starter regions")
+assert(#routes:ListGuides() == 3, "Three Alliance starter regions; no tutorial")
+local previousGuide=g:GetGuide().id
+assert(previousGuide~="first-steps")
 local all, idset = 0, {}
 for _, ids in pairs(ns.foreverQuestCatalog) do
     all = all + #ids
@@ -47,7 +49,7 @@ assert(summary:find("ID catalog"), "Readable audit summary")
 local index, reason = routes:Preview("alliance-teldrassil", "recommended")
 assert(index == nil and reason:find("Ashenvale"), "High-level player is not sent to gray starter quests")
 assert(not routes:Switch("alliance-teldrassil", "recommended"), "Cannot force low XP quests")
-assert(g:GetGuide().id == "first-steps", "Failed selection does not change active guide")
+assert(g:GetGuide().id == previousGuide, "Failed selection does not change active guide")
 assert(routes:Switch("alliance-teldrassil", "beginning"), "Story mode allows low-level zone")
 assert(g:GetGuide().id == "alliance-teldrassil", "Switches original guide engine")
 local saved = g:GetProgress()
