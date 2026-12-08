@@ -263,8 +263,9 @@ local function recoveryPickup(questID, steps, visited, allowUnmapped)
     end
     if pickupIndex then
         local pickup = steps[pickupIndex]
-        if type(pickup.minLevel)=="number" and currentLevel()<pickup.minLevel then
-            return nil,"Requires level "..pickup.minLevel.." before this quest can be accepted."
+        local minimum=Routes:PickupRequiredLevel(pickup,steps)
+        if minimum and currentLevel()<minimum then
+            return nil,"Requires level "..minimum.." for level-appropriate questing."
         end
         if type(pickup.x) == "number" and type(pickup.y) == "number" then
             local caution = allowUnmapped and
@@ -432,7 +433,7 @@ function Routes:Preview(id, mode)
                     if step.action == "accept" and type(step.questId) == "number"
                         and not flag(step.questId)
                         and type(step.level) == "number"
-                        and step.level <= level + 3 and step.level > level - 5 then
+                        and (step.questLevel or step.level) <= level and step.level > level - 5 then
                         local pickup, reason = recoveryPickup(step.questId, steps, {}, true)
                         if pickup then
                             local score = -math.abs(level - step.level) * 10
@@ -481,7 +482,7 @@ function Routes:Preview(id, mode)
             if mode == "recommended" then
                 -- The 5-level threshold is an approximate XP filter, not exact Forever XP.
                 relevant = onQuest or type(questLevel) == "number"
-                    and level - questLevel < 5 and questLevel <= level + 3
+                    and level - questLevel < 5 and (step.questLevel or questLevel) <= level
             end
             if relevant then
                 local required, unknown = prerequisiteIndex(step, steps)
@@ -578,12 +579,11 @@ local function eligibleAtHub(step, index, saved, mode)
 
     if step.action == "accept" then
         if active(id) then return false end
-        if type(step.minLevel)=="number" and currentLevel()<step.minLevel then return false end
-        -- Recommended routes avoid gray quests and not-yet-level-eligible
-        -- candidates; From Beginning intentionally allows low-level content.
+        local minimum=Routes:PickupRequiredLevel(step)
+        if minimum and currentLevel()<minimum then return false end
+        -- From Beginning allows older content, never higher-level pickups.
         if mode ~= "beginning" and type(step.level) == "number" then
-            local level = currentLevel()
-            if step.level < level - 5 or step.level > level + 3 then return false end
+            if step.level < currentLevel() - 5 then return false end
         end
     elseif step.action == "turnin" then
         if not readyForTurnin(id) then return false end
@@ -756,14 +756,38 @@ function Routes:Recalculate(force)
 end
 
 -- Explain known gates without treating a missing quest-log entry as completion.
+-- Minimum acceptance and intended quest level are different. New leveling
+-- pickups must satisfy both; existing accepted quests remain playable.
+function Routes:PickupRequiredLevel(step, steps)
+    if not step then return nil end
+    local pickup=step
+    for _,candidate in ipairs(steps or {}) do
+        if candidate.questId==step.questId and candidate.action=="accept" then pickup=candidate;break end
+    end
+    local minimum=0
+    local function include(n)
+        if type(n)=="number" and n>=1 and n<=60 then minimum=math.max(minimum,n) end
+    end
+    include(pickup.minLevel)
+    include(pickup.questLevel or pickup.level)
+    include(pickup.condition and pickup.condition.minLevel)
+    include(step.minLevel)
+    include(step.condition and step.condition.minLevel)
+    return minimum>0 and minimum or nil
+end
+
 function Routes:BlockedReason(step, steps)
     if not step or not step.questId or flag(step.questId) or active(step.questId) then return nil end
     local pickup=step
     for _, candidate in ipairs(steps or {}) do
         if candidate.questId==step.questId and candidate.action=="accept" then pickup=candidate;break end
     end
-    if type(pickup.minLevel)=="number" and currentLevel()<pickup.minLevel then
-        return "Requires level "..pickup.minLevel..". Gain "..(pickup.minLevel-currentLevel()).." more level(s), then use Sync Guide Now."
+    local minimum=self:PickupRequiredLevel(pickup,steps)
+    if minimum and currentLevel()<minimum then
+        if type(pickup.minLevel)=="number" and currentLevel()<pickup.minLevel then
+            return "Requires level "..pickup.minLevel..". Gain "..(pickup.minLevel-currentLevel()).." more level(s)."
+        end
+        return "Quest level "..minimum.." is above your level. Deferred until level "..minimum.."."
     end
     for _, id in ipairs(Routes:Requirements(pickup, steps)) do
         if not flag(id) then

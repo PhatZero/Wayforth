@@ -102,7 +102,7 @@ function Planner:Plan(index, context)
                     local key=s.id or r.index
                     if (st.active or (not (saved.skipped or {})[key] and not (saved.completed or {})[key]))
                         and (st.active or (allowedZones(context.zones,r.zone) and not s.optional and gates(s,state,level,saved.completed or {})
-                            and number(s.level) and s.level>=level-4 and s.level<=level+2)) then
+                            and number(s.questLevel or s.level) and (s.questLevel or s.level)>=level-4 and (s.questLevel or s.level)<=level)) then
                         local d=point(s) and context.distance and number(context.distance(s)) or nil
                         local row={questId=id,guideId=r.guideId,index=r.index,zone=r.zone,step=s,
                             phase=phase,distance=d,priority=phase=="turnin" and 1 or phase=="objective" and 2 or 3}

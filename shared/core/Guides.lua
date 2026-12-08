@@ -146,6 +146,9 @@ function Guides:GetSteps(id, legacy)
             -- Only observed Forever metadata supplements missing minimum levels.
             -- Do not assume an unknown/Classic level is a Forever requirement.
             if catalogEntry and catalogEntry.source=="forever" then
+                if type(catalogEntry.level)=="number" and catalogEntry.level>=1 and catalogEntry.level<=60 then
+                    resolved.questLevel=catalogEntry.level
+                end
                 local minimum=catalogEntry.minLevel
                 if not resolved.minLevel and type(minimum)=="number" and minimum>=1 and minimum<=60 then
                     resolved.minLevel=minimum
@@ -685,7 +688,7 @@ function Guides:Sync(id, catchUp)
     -- minimum-level gate on one pickup must not strand other available work.
     -- Preserve the authored keys of bypassed phases separately from completion
     -- and explicit player skips. Never cross an unfinished manual checkpoint.
-    if selected and selected.generatedChapter and (catchUp or automatic)
+    if selected and (selected.generatedChapter or selected.routeCircuits) and (catchUp or automatic)
         and not saved.awaitingQuestMatch then
         local routes = ns.Modules.SmartRoutes
         local level = type(UnitLevel) == "function" and UnitLevel("player")
@@ -715,16 +718,7 @@ function Guides:Sync(id, catchUp)
             end
             local function levelLocked(step)
                 if not questPhase(step) or readQuestStatus(step.questId,cache,saved).active then return false end
-                local minimum = step.minLevel
-                for _,candidate in ipairs(steps) do
-                    if candidate.questId == step.questId and candidate.action == "accept" then
-                        minimum = candidate.minLevel or minimum
-                        break
-                    end
-                end
-                if step.condition and type(step.condition.minLevel) == "number" then
-                    minimum = math.max(type(minimum) == "number" and minimum or 0,step.condition.minLevel)
-                end
+                local minimum = routes.PickupRequiredLevel and routes:PickupRequiredLevel(step,steps)
                 return type(minimum) == "number" and level < minimum
             end
             local deferred = type(saved.deferredLevelSteps) == "table" and saved.deferredLevelSteps or {}

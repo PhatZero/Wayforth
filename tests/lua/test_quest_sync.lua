@@ -128,8 +128,8 @@ local ns2={Modules={},state={},char={activeGuide="dun-morogh-test",guideProgress
     id="dun-morogh-test",title="1-5 Dun Morogh",generatedChapter=true,steps={
         {id="outfit-accept",action="accept",questId=179,minLevel=1},
         {id="boar-accept",action="accept",questId=183,minLevel=1},
-        {id="refugee-accept",action="accept",questId=3361,minLevel=3},
-        {id="troll-accept",action="accept",questId=182,minLevel=4},
+        {id="refugee-accept",action="accept",questId=3361,minLevel=1,level=3},
+        {id="troll-accept",action="accept",questId=182,minLevel=1,level=4},
         {id="outfit-work",action="objective",questId=179},
         {id="boar-work",action="objective",questId=183},
         {id="refugee-work",action="objective",questId=3361},
@@ -154,7 +154,8 @@ assert(loadfile("shared/core/Guides.lua"))("WayForth",ns2)
 assert(loadfile("shared/core/SmartRoutes.lua"))("WayForth",ns2)
 local gm=ns2.Modules.Guides
 local progress=gm:GetProgress()
-assert(gm:Sync() and progress.current==5,"Level 1 should work on Dwarven Outfitters rather than gated pickups")
+assert(ns2.Modules.SmartRoutes:BlockedReason(gm:GetSteps()[3],gm:GetSteps()):find("Quest level 3",1,true))
+assert(gm:Sync() and progress.current==5,"Level 1 should work on Dwarven Outfitters rather than higher-level pickups")
 assert(progress.deferredLevelSteps["refugee-accept"] and progress.deferredLevelSteps["troll-accept"])
 assert(not progress.completed["refugee-accept"] and not progress.skipped["refugee-accept"])
 gm:Sync()

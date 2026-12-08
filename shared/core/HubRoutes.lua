@@ -56,8 +56,11 @@ local function pickupAllowed(step, index, saved, state, playerLevel)
     if audit and audit:IsMismatched(step.questId) then return false end
     if not quest.active then
         if saved.completed and saved.completed[key(step,index)] then return false end
-        if type(step.minLevel) == "number" and step.minLevel > playerLevel then return false end
-        if not step.minLevel and type(step.level) == "number" and step.level > playerLevel+1 then return false end
+        local routes=ns.Modules.SmartRoutes
+        local minimum=routes.PickupRequiredLevel and routes:PickupRequiredLevel(step)
+            or math.max(type(step.minLevel)=="number" and step.minLevel or 0,
+                type(step.questLevel or step.level)=="number" and (step.questLevel or step.level) or 0)
+        if minimum>playerLevel then return false end
         for _, requirement in ipairs(ns.Modules.SmartRoutes:Requirements(step)) do
             if not state(requirement).turnedIn then return false end
         end
